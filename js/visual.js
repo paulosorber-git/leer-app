@@ -1,0 +1,65 @@
+// Hulpplaatjes: rekenrek-achtige vijf- en tienstructuur, getallenlijn en tientallen.
+
+const KLEUR = { a: '#E8743B', b: '#3D7CC9' };
+
+export function visualSvg(v) {
+  if (!v) return '';
+  if (v.type === 'frame') return frame(v.parts);
+  if (v.type === 'lijn') return lijn(v);
+  if (v.type === 'staven') return staven(v);
+  return '';
+}
+
+function frame(parts) {
+  const total = parts.reduce((s, p) => s + p.n, 0);
+  const frames = total > 10 ? 2 : 1;
+  const cells = [];
+  for (const p of parts) for (let i = 0; i < p.n; i++) cells.push(p.kind);
+  const R = 17, G = 44;
+  const fw = 5 * G + 16, fh = 2 * G + 16;
+  const W = frames * fw + (frames - 1) * 24, H = fh;
+  let out = `<svg class="vis" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${frames * 10} vakjes met rondjes">`;
+  for (let f = 0; f < frames; f++) {
+    const ox = f * (fw + 24);
+    out += `<rect x="${ox + 1.5}" y="1.5" width="${fw - 3}" height="${fh - 3}" rx="8" fill="#FFFDF8" stroke="#2E2418" stroke-width="3"/>`;
+    for (let i = 0; i < 10; i++) {
+      const idx = f * 10 + i;
+      const row = i < 5 ? 0 : 1;
+      const col = i % 5;
+      const cx = ox + 8 + col * G + G / 2, cy = 8 + row * G + G / 2;
+      const k = cells[idx];
+      if (k === 'a' || k === 'b') out += `<circle cx="${cx}" cy="${cy}" r="${R}" fill="${KLEUR[k]}" stroke="#2E2418" stroke-width="2.5"/>`;
+      else if (k === 'weg') out += `<circle cx="${cx}" cy="${cy}" r="${R}" fill="#F3D9C9" stroke="#2E2418" stroke-width="2" opacity=".8"/><path d="M${cx - 10} ${cy - 10}L${cx + 10} ${cy + 10}M${cx + 10} ${cy - 10}L${cx - 10} ${cy + 10}" stroke="#2E2418" stroke-width="3" stroke-linecap="round"/>`;
+      else if (k === 'leeg') out += `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#2E2418" stroke-width="2.5" stroke-dasharray="5 4"/>`;
+      else out += `<circle cx="${cx}" cy="${cy}" r="${R * 0.35}" fill="#E2D8C4"/>`;
+    }
+  }
+  return out + '</svg>';
+}
+
+function lijn(v) {
+  const n = v.to - v.from;
+  const step = 70, W = n * step + 60, H = 96;
+  let out = `<svg class="vis" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="getallenlijn van ${v.from} tot ${v.to}">`;
+  out += `<line x1="10" y1="40" x2="${W - 10}" y2="40" stroke="#2E2418" stroke-width="3" stroke-linecap="round"/>`;
+  for (let i = 0; i <= n; i++) {
+    const x = 30 + i * step, val = v.from + i;
+    out += `<line x1="${x}" y1="28" x2="${x}" y2="52" stroke="#2E2418" stroke-width="3"/>`;
+    if (val === v.vraag) out += `<circle cx="${x}" cy="76" r="16" fill="#FFD45C" stroke="#2E2418" stroke-width="2.5"/><text x="${x}" y="83" text-anchor="middle" font-size="20" font-weight="700" fill="#2E2418">?</text>`;
+    else out += `<text x="${x}" y="84" text-anchor="middle" font-size="22" font-weight="700" fill="#2E2418">${val}</text>`;
+  }
+  return out + '</svg>';
+}
+
+function staven(v) {
+  const total = v.a + v.b;
+  const w = 26, gap = 10, H = 10 * 18 + 8;
+  const W = total * (w + gap) + 30;
+  let out = `<svg class="vis" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${v.a} en ${v.b} tientallen">`;
+  for (let i = 0; i < total; i++) {
+    const x = 10 + i * (w + gap) + (i >= v.a ? 10 : 0);
+    const c = i < v.a ? KLEUR.a : KLEUR.b;
+    for (let j = 0; j < 10; j++) out += `<rect x="${x}" y="${4 + j * 18}" width="${w}" height="16" rx="3" fill="${c}" stroke="#2E2418" stroke-width="1.5"/>`;
+  }
+  return out + '</svg>';
+}
