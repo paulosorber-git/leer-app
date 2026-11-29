@@ -237,7 +237,7 @@ const screens = {
           <div class="chips"><button class="chip ${profile.settings.voorlezen ? 'on' : ''}" aria-pressed="${profile.settings.voorlezen}" data-act="voorlezen" data-arg="1">Aan</button><button class="chip ${!profile.settings.voorlezen ? 'on' : ''}" aria-pressed="${!profile.settings.voorlezen}" data-act="voorlezen" data-arg="0">Uit</button></div>
           ${canSpeak() ? '' : '<small class="muted">Dit apparaat kan niet voorlezen.</small>'}
           ${dutchVoices().length ? `<label class="label" for="stem">Stem van het apparaat</label>
-          <div class="row gap-s"><select id="stem" data-field="stem">${['', ...dutchVoices()].map((n) => `<option value="${esc(n)}" ${(profile.settings.stem || '') === n ? 'selected' : ''}>${n ? esc(n) : 'Automatisch (vrouwenstem als die er is)'}</option>`).join('')}</select><button class="btn btn-ghost small" data-act="probeerStem">Probeer</button></div>
+          <div class="row gap-s"><select id="stem" data-field="stem">${[{ id: '', label: 'Automatisch (vrouwenstem als die er is)' }, ...dutchVoices()].map((v) => `<option value="${esc(v.id)}" ${(profile.settings.stem || '') === v.id ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select><button class="btn btn-ghost small" data-act="probeerStem">Probeer</button></div>
           <small class="muted">Tip voor iPhone en iPad: download in Instellingen › Toegankelijkheid › Gesproken materiaal › Stemmen › Nederlands de stem Claire (Verbeterd).</small>` : ''}
           <p class="label">Startpunt rekenen</p>
           <div class="chips">${E.STARTPUNTEN.map((s) => `<button class="chip" data-act="zetStart" data-arg="${s.id}">${s.label}</button>`).join('')}</div>
