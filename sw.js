@@ -1,11 +1,11 @@
 // Service worker: bewaart de app op het apparaat zodat hij zonder internet werkt.
 // Verhoog VERSIE bij elke nieuwe uitgave, dan haalt de app de nieuwe bestanden op.
-const VERSIE = 'leer-app-v0.1.2';
+const VERSIE = 'leer-app-v0.2.0';
 const APP = [
   './', './index.html', './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-512.png',
   './css/app.css',
   './js/main.js', './js/dom.js', './js/engine.js', './js/rekenen-g3.js', './js/store.js',
-  './js/speech.js', './js/sticker.js', './js/visual.js'
+  './js/speech.js', './js/sticker.js', './js/visual.js', './js/lezen-g3.js', './js/plaatjes.js'
 ];
 
 self.addEventListener('install', (e) => {

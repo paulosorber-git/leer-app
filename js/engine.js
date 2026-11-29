@@ -1,7 +1,16 @@
-// Niveauregel, herhaling, sterren, stickers en oefentijd.
+// Niveauregel, herhaling, sterren, stickers en oefentijd, voor elk vak.
 // Bewust een vaste regel en geen lerend systeem (zie fase 5: AI-verordening).
 
-import { DOEL_IDS, generate, fromKey } from './rekenen-g3.js';
+import * as REKENEN from './rekenen-g3.js';
+import * as LEZEN from './lezen-g3.js';
+
+export const VAKKEN = {
+  rekenen: { naam: 'Rekenen', mod: REKENEN, start: { begin: 0, midden: 2, eind: 6 } },
+  lezen: { naam: 'Lezen', mod: LEZEN, start: { begin: 0, midden: 2, eind: 4 } }
+};
+export const VAK_IDS = Object.keys(VAKKEN);
+const ALLE_DOELEN = VAK_IDS.flatMap((v) => VAKKEN[v].mod.DOEL_IDS);
+export const vakVanDoel = (doel) => VAK_IDS.find((v) => VAKKEN[v].mod.DOEL_IDS.includes(doel));
 
 export const RONDE = 5;
 export const OMHOOG_NA = 3; // 3 keer meteen goed op rij: een stap moeilijker
@@ -10,10 +19,11 @@ export const HERHAAL_DAGEN = [1, 3, 7];
 const DAG = 24 * 60 * 60 * 1000;
 
 export const STARTPUNTEN = [
-  { id: 'begin', label: 'Net begonnen', pos: 0 },
-  { id: 'midden', label: 'Halverwege het jaar', pos: 2 },
-  { id: 'eind', label: 'Bijna groep 4', pos: 6 }
+  { id: 'begin', label: 'Net begonnen' },
+  { id: 'midden', label: 'Halverwege het jaar' },
+  { id: 'eind', label: 'Bijna groep 4' }
 ];
+export const startPos = (vak, id) => VAKKEN[vak].start[id] ?? 0;
 
 export function dayKey(t) {
   const d = new Date(t);
@@ -21,15 +31,14 @@ export function dayKey(t) {
 }
 
 export function newProfile(now, { naam, groep = 3, startpunt = 'begin' }) {
-  const sp = STARTPUNTEN.find((s) => s.id === startpunt) || STARTPUNTEN[0];
-  return {
-    v: 1,
+  return migrate({
+    v: 2,
     createdAt: now,
     consentAt: now,
     kind: { naam: naam.trim().slice(0, 20) || 'Sam', groep, maatje: 0 },
     settings: { limit: 20, voorlezen: true, schrift: 'verbonden', methode: '' },
-    rekenen: { pos: sp.pos },
-    doelen: Object.fromEntries(DOEL_IDS.map((id) => [id, { recent: [], tries: 0, beheerstOp: null }])),
+    vakken: { rekenen: { pos: startPos('rekenen', startpunt) }, lezen: { pos: startPos('lezen', 'begin') } },
+    doelen: {},
     review: [],
     stars: 0,
     rounds: 0,
@@ -37,7 +46,19 @@ export function newProfile(now, { naam, groep = 3, startpunt = 'begin' }) {
     time: {},
     stickers: [],
     lastUsed: now
-  };
+  });
+}
+
+// Profielen uit versie 0.1 (alleen rekenen) aanvullen voor de nieuwe vakken.
+export function migrate(p) {
+  if (!p) return p;
+  if (!p.vakken) p.vakken = { rekenen: p.rekenen || { pos: 0 } };
+  delete p.rekenen;
+  for (const v of VAK_IDS) if (!p.vakken[v]) p.vakken[v] = { pos: 0 };
+  p.doelen = p.doelen || {};
+  for (const id of ALLE_DOELEN) if (!p.doelen[id]) p.doelen[id] = { recent: [], tries: 0, beheerstOp: null };
+  p.v = 2;
+  return p;
 }
 
 export function isBeheerst(stat) {
@@ -53,21 +74,27 @@ export function limitReached(p, now) {
   return minutesToday(p, now) >= p.settings.limit;
 }
 
-export function newRound(p, now, seed) {
-  return { i: 0, items: [], streak: 0, failStreak: 0, startedAt: now, seed, goed: 0, tweede: 0, fout: 0, sterren: 0, omhoog: false, terug: false, item: null, attempt: 0 };
+export function huidigDoel(p, vak) {
+  const mod = VAKKEN[vak].mod;
+  return mod.DOELEN[p.vakken[vak].pos];
 }
 
-// Kies de volgende opgave: eerst een herhaling die aan de beurt is, op plek 4 iets
-// van het vorige leerdoel, verder het huidige leerdoel.
+export function newRound(p, now, seed, vak = 'rekenen') {
+  return { vak, i: 0, items: [], streak: 0, failStreak: 0, startedAt: now, seed, goed: 0, tweede: 0, fout: 0, sterren: 0, omhoog: false, terug: false, item: null, attempt: 0 };
+}
+
+// Kies de volgende opgave: eerst een herhaling van dit vak die aan de beurt is,
+// op plek 4 iets van het vorige leerdoel, verder het huidige leerdoel.
 export function nextItem(p, round, now) {
+  const mod = VAKKEN[round.vak].mod;
   const used = round.items.map((it) => it.key);
   if (round.i === 0) {
-    const due = p.review.filter((r) => r.due <= now && !used.includes(r.key)).sort((x, y) => x.due - y.due)[0];
-    if (due) return { ...fromKey(due.key), isReview: true };
+    const due = p.review.filter((r) => r.due <= now && !used.includes(r.key) && mod.DOEL_IDS.includes(r.doel)).sort((x, y) => x.due - y.due)[0];
+    if (due) return { ...mod.fromKey(due.key), isReview: true };
   }
-  const pos = p.rekenen.pos;
-  const doel = round.i === 3 && pos > 0 ? DOEL_IDS[pos - 1] : DOEL_IDS[pos];
-  return generate(doel, round.seed * 31 + round.i * 7 + p.rounds * 101, used);
+  const pos = p.vakken[round.vak].pos;
+  const doel = round.i === 3 && pos > 0 ? mod.DOEL_IDS[pos - 1] : mod.DOEL_IDS[pos];
+  return mod.generate(doel, round.seed * 31 + round.i * 7 + p.rounds * 101, used);
 }
 
 export function startItem(p, round, now) {
@@ -77,9 +104,12 @@ export function startItem(p, round, now) {
   return round.item;
 }
 
+export const isGoed = (item, keuze) => String(keuze) === String(item.answer);
+
 // uitkomst: 'goed' (meteen), 'tweede' (goed bij tweede kans), 'fout' (twee keer fout)
 export function record(p, round, uitkomst, now) {
   const item = round.item;
+  const mod = VAKKEN[round.vak].mod;
   const stat = p.doelen[item.doel];
   const wasBeheerst = isBeheerst(stat);
   stat.recent.push(uitkomst === 'goed' ? 1 : uitkomst === 'tweede' ? 0.5 : 0);
@@ -113,17 +143,18 @@ export function record(p, round, uitkomst, now) {
     }
   }
 
-  // Niveauregel, alleen voor opgaven van het huidige leerdoel
-  if (item.doel === DOEL_IDS[p.rekenen.pos] && !item.isReview) {
+  // Niveauregel, alleen voor opgaven van het huidige leerdoel van dit vak
+  const vp = p.vakken[round.vak];
+  if (item.doel === mod.DOEL_IDS[vp.pos] && !item.isReview) {
     round.streak = uitkomst === 'goed' ? round.streak + 1 : 0;
     round.failStreak = uitkomst === 'fout' ? round.failStreak + 1 : 0;
-    if (round.streak >= OMHOOG_NA && p.rekenen.pos < DOEL_IDS.length - 1) {
-      p.rekenen.pos += 1;
+    if (round.streak >= OMHOOG_NA && vp.pos < mod.DOEL_IDS.length - 1) {
+      vp.pos += 1;
       round.streak = 0;
       round.omhoog = true;
       events.omhoog = true;
-    } else if (round.failStreak >= OMLAAG_NA && p.rekenen.pos > 0) {
-      p.rekenen.pos -= 1;
+    } else if (round.failStreak >= OMLAAG_NA && vp.pos > 0) {
+      vp.pos -= 1;
       round.failStreak = 0;
       round.terug = true;
       events.terug = true;
@@ -136,7 +167,6 @@ export function addTime(p, round, now) {
   const min = Math.min((now - round.startedAt) / 60000, 15);
   const k = dayKey(now);
   p.time[k] = (p.time[k] || 0) + Math.max(0, min);
-  // Bewaar alleen de laatste 60 dagen
   const keys = Object.keys(p.time).sort();
   for (const old of keys.slice(0, Math.max(0, keys.length - 60))) delete p.time[old];
 }
@@ -156,12 +186,12 @@ export function finishRound(p, round, now) {
   p.days = p.days.slice(-60);
   addTime(p, round, now);
   p.lastUsed = now;
-  // Eén verrassing per rondje, en nooit een trekking: de regels staan in het verzamelboek.
   const nieuw = STICKER_ORDER.find((s) => !p.stickers.includes(s) && STICKERS[s].test(p)) || null;
   if (nieuw) p.stickers.push(nieuw);
   return nieuw;
 }
 
-export function lastigeOpgaven(p) {
-  return p.review.slice().sort((a, b) => a.due - b.due).slice(0, 6);
+export function lastigeOpgaven(p, vak) {
+  const ids = vak ? VAKKEN[vak].mod.DOEL_IDS : ALLE_DOELEN;
+  return p.review.filter((r) => ids.includes(r.doel)).sort((a, b) => a.due - b.due).slice(0, 6);
 }
