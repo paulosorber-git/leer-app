@@ -1,10 +1,12 @@
 import { esc } from './dom.js';
-import { DOELEN, DOEL_IDS } from './rekenen-g3.js';
+import { plaatje } from './plaatjes.js';
 import * as E from './engine.js';
 import { loadProfile, saveProfile, saveNow, clearProfile, askPersistent } from './store.js';
 import { speak, canSpeak, stopSpeaking, setVoice, dutchVoices, loadAudio } from './speech.js';
 import { mountSticker } from './sticker.js';
 import { visualSvg } from './visual.js';
+
+const VAK_STIJL = { rekenen: { tag: 'tag-blauw', kaart: 'vak-reken' }, lezen: { tag: 'tag-groen', kaart: 'vak-lezen' } };
 
 const app = document.getElementById('app');
 let profile = null;
@@ -36,6 +38,15 @@ function sticker(kind, tilt = 0) {
 }
 
 const speakBtn = (text) => (canSpeak() && profile?.settings.voorlezen !== false ? `<button class="icon-btn" data-act="say" data-arg="${esc(text)}" aria-label="Lees voor">${SPEAKER}</button>` : '');
+
+function toonOpgave(key) {
+  const expr = key.split('|')[1];
+  const [soort, arg] = expr.split(':');
+  const lees = { hak: 'klanken hakken: ', plak: 'plakken: ', pic: 'woord bij plaatje: ', klank: 'klank in: ' };
+  if (lees[soort]) return lees[soort] + arg;
+  if (soort === 'rijm' || soort === 'zin') return soort === 'rijm' ? 'rijmen' : 'zinnetje lezen';
+  return expr.replace('=', ' = ').replace('-', ' − ').replace('+', ' + ').replace('tel ', 'tellen: ');
+}
 
 // ---------- schermen ----------
 
@@ -75,7 +86,6 @@ const screens = {
 
   home: () => {
     const t = now();
-    const pos = profile.rekenen.pos;
     const op = E.limitReached(profile, t);
     const trees = Math.min(12, Math.floor(profile.stars / 4));
     const spots = [[150, 190], [210, 160], [290, 150], [360, 170], [420, 205], [180, 240], [250, 215], [330, 230], [400, 255], [120, 260], [470, 250], [300, 275]];
@@ -89,16 +99,12 @@ const screens = {
       </header>
       <div class="home-grid">
         <div class="col gap-l">
-          ${op ? `<section class="card pauze"><h2>Je oefentijd voor vandaag is op</h2><p>Morgen kun je weer oefenen. Je eiland en je stickers blijven bewaard.</p></section>` : `
-          <button class="vak vak-reken" data-act="ronde">
-            <span class="tag tag-blauw">Rekenen</span>
-            <span class="vak-titel">${esc(DOELEN[pos].naam)}</span>
+          ${op ? `<section class="card pauze"><h2>Je oefentijd voor vandaag is op</h2><p>Morgen kun je weer oefenen. Je eiland en je stickers blijven bewaard.</p></section>` : E.VAK_IDS.map((v) => `
+          <button class="vak ${VAK_STIJL[v].kaart}" data-act="ronde" data-arg="${v}">
+            <span class="tag ${VAK_STIJL[v].tag}">${E.VAKKEN[v].naam}</span>
+            <span class="vak-titel">${esc(E.huidigDoel(profile, v).naam)}</span>
             <span class="vak-sub">5 opgaven</span>
-          </button>`}
-          <div class="vak vak-later" aria-disabled="true">
-            <span class="tag tag-groen">Lezen</span>
-            <span class="vak-titel">Komt binnenkort</span>
-          </div>
+          </button>`).join('')}
         </div>
         <section class="eiland">
           <span class="tag tag-wit">Jouw eiland</span>
@@ -131,20 +137,21 @@ const screens = {
     return `
     <main class="page oefen">
       <header class="bar">
-        <span class="tag tag-blauw">Rekenen</span>
-        <span class="muted">${esc(DOELEN[DOEL_IDS.indexOf(it.doel)].kort)}${it.isReview ? ' · herhaling' : ''}</span>
+        <span class="tag ${VAK_STIJL[round.vak].tag}">${E.VAKKEN[round.vak].naam}</span>
+        <span class="muted">${esc(E.VAKKEN[round.vak].mod.DOELEN.find((d) => d.id === it.doel).kort)}${it.isReview ? ' · herhaling' : ''}</span>
         <ol class="dots" aria-label="Opgave ${round.i + 1} van ${E.RONDE}">${Array.from({ length: E.RONDE }, (_, i) => `<li class="${i < round.i ? 'done' : i === round.i ? 'now' : ''}"></li>`).join('')}</ol>
         <button class="btn btn-ghost small" data-act="stop"><span class="lang">Stoppen mag altijd</span><span class="kort">Stoppen</span></button>
       </header>
       <section class="card opgave">
         <div class="row gap-m"><h1 class="vraag">${esc(it.vraag)}</h1>${speakBtn(it.groot ? it.say : it.vraag)}</div>
-        ${it.groot ? `<p class="groot">${esc(it.groot)}</p>` : ''}
-        ${hulp ? `<div class="hulp">${visualSvg(it.visual)}</div>` : ''}
-        <div class="opties">${it.options.map((o) => {
+        ${it.beeld || (it.beeldNaHint && (ui.fb === 'hint' || klaar)) ? `<div class="beeld">${plaatje(it.beeld || it.beeldNaHint)}</div>` : ''}
+        ${it.groot ? `<p class="groot${it.zin ? ' zin' : it.klein ? ' woord' : ''}">${esc(it.groot)}</p>` : ''}
+        ${hulp && it.visual ? `<div class="hulp">${visualSvg(it.visual)}</div>` : ''}
+        <div class="opties${typeof it.answer === 'string' ? ' woorden' : ''}">${it.options.map((o) => {
           let cls = '';
-          if (klaar && o === it.answer) cls = 'goed';
-          else if (o === ui.wrong && ui.fb !== 'goed') cls = 'mis';
-          return `<button class="optie ${cls}" data-act="kies" data-arg="${o}" ${klaar ? 'aria-disabled="true"' : ''}>${o}</button>`;
+          if (klaar && E.isGoed(it, o)) cls = 'goed';
+          else if (String(o) === String(ui.wrong) && ui.fb !== 'goed') cls = 'mis';
+          return `<button class="optie ${cls}" data-act="kies" data-arg="${esc(o)}" ${klaar ? 'aria-disabled="true"' : ''}>${esc(o)}</button>`;
         }).join('')}</div>
       </section>
       <div class="feedback" aria-live="polite">
@@ -169,7 +176,7 @@ const screens = {
         </section>
         ${op ? '<p class="card pauze">Je oefentijd voor vandaag is op. Morgen weer!</p>' : ''}
         <div class="row gap-m">
-          ${op ? '' : '<button class="btn btn-ghost" data-act="ronde">Nog een rondje</button>'}
+          ${op ? '' : `<button class="btn btn-ghost" data-act="ronde" data-arg="${round.vak}">Nog een rondje</button>`}
           <button class="btn btn-primary" data-act="tot-morgen">Klaar voor vandaag</button>
         </div>
       </div>
@@ -219,15 +226,18 @@ const screens = {
       </header>
       <div class="ouder-grid">
         <section class="panel">
-          <h2>Rekenen</h2>
+          <h2>Vandaag en totaal</h2>
           <p>Vandaag ${E.minutesToday(profile, t)} minuten · ${profile.rounds} rondjes in totaal · ${profile.days.length} ${profile.days.length === 1 ? 'dag' : 'dagen'} geoefend</p>
-          <ul class="doelen">${DOELEN.map((d, i) => {
+          ${E.VAK_IDS.map((v) => `
+          <h2>${E.VAKKEN[v].naam}</h2>
+          <ul class="doelen">${E.VAKKEN[v].mod.DOELEN.map((d, i) => {
             const st = profile.doelen[d.id];
-            const status = st.beheerstOp ? 'beheerst' : i === profile.rekenen.pos ? 'nu bezig' : st.tries > 0 ? 'geoefend' : i < profile.rekenen.pos ? 'overgeslagen' : 'nog niet';
+            const pos = profile.vakken[v].pos;
+            const status = st.beheerstOp ? 'beheerst' : i === pos ? 'nu bezig' : st.tries > 0 ? 'geoefend' : i < pos ? 'overgeslagen' : 'nog niet';
             return `<li class="doel doel-${status.replace(' ', '-')}"><span>${esc(d.naam)}</span><span>${status}</span></li>`;
-          }).join('')}</ul>
+          }).join('')}</ul>`).join('')}
           <h2>Komt terug om te herhalen</h2>
-          ${lastig.length ? `<ul class="lastig">${lastig.map((r) => `<li>${esc(r.key.split('|')[1].replace('=', ' = ').replace('-', ' − ').replace('+', ' + ').replace('tel ', 'tellen: ').replace('na ', 'na ').replace('voor ', 'voor '))}</li>`).join('')}</ul>` : '<p class="muted">Niets. Opgaven die met een tweede kans goed gaan, tellen niet als lastig.</p>'}
+          ${lastig.length ? `<ul class="lastig">${lastig.map((r) => `<li>${esc(toonOpgave(r.key))}</li>`).join('')}</ul>` : '<p class="muted">Niets. Opgaven die met een tweede kans goed gaan, tellen niet als lastig.</p>'}
         </section>
         <section class="panel">
           <h2>Instellingen</h2>
@@ -239,9 +249,9 @@ const screens = {
           ${dutchVoices().length ? `<label class="label" for="stem">Stem van het apparaat</label>
           <div class="row gap-s"><select id="stem" data-field="stem">${[{ id: '', label: 'Automatisch (vrouwenstem als die er is)' }, ...dutchVoices()].map((v) => `<option value="${esc(v.id)}" ${(profile.settings.stem || '') === v.id ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select><button class="btn btn-ghost small" data-act="probeerStem">Probeer</button></div>
           <small class="muted">Tip voor iPhone en iPad: download in Instellingen › Toegankelijkheid › Gesproken materiaal › Stemmen › Nederlands de stem Claire (Verbeterd).</small>` : ''}
-          <p class="label">Startpunt rekenen</p>
-          <div class="chips">${E.STARTPUNTEN.map((s) => `<button class="chip" data-act="zetStart" data-arg="${s.id}">${s.label}</button>`).join('')}</div>
-          <small class="muted">Nu: ${esc(DOELEN[profile.rekenen.pos].naam)}</small>
+          ${E.VAK_IDS.map((v) => `<p class="label">Startpunt ${E.VAKKEN[v].naam.toLowerCase()}</p>
+          <div class="chips">${E.STARTPUNTEN.map((s) => `<button class="chip" data-act="zetStart" data-arg="${v}:${s.id}">${s.label}</button>`).join('')}</div>
+          <small class="muted">Nu: ${esc(E.huidigDoel(profile, v).naam)}</small>`).join('')}
           <p class="label">Bijnaam</p>
           <form class="row gap-s" data-form="naam"><input name="naam" maxlength="20" value="${esc(profile.kind.naam)}" aria-label="Bijnaam"><button class="btn btn-ghost small" type="submit">Opslaan</button></form>
         </section>
@@ -286,9 +296,9 @@ function save() {
 
 // ---------- acties ----------
 
-function startRound() {
+function startRound(vak = 'rekenen') {
   if (E.limitReached(profile, now())) return go('home');
-  round = E.newRound(profile, now(), Math.floor(Math.random() * 1e6));
+  round = E.newRound(profile, now(), Math.floor(Math.random() * 1e6), vak);
   E.startItem(profile, round, now());
   go('oefenen', { fb: '', wrong: null });
   if (profile.settings.voorlezen) speak(round.item.groot ? round.item.say : round.item.vraag);
@@ -297,8 +307,8 @@ function startRound() {
 function kies(val) {
   if (ui.fb === 'goed' || ui.fb === 'uitleg') return;
   const it = round.item;
-  const v = Number(val);
-  if (v === it.answer) {
+  const v = val;
+  if (E.isGoed(it, v)) {
     E.record(profile, round, round.attempt === 0 ? 'goed' : 'tweede', now());
     ui.fb = 'goed';
     if (profile.settings.voorlezen) speak(round.attempt === 0 ? 'Goed zo!' : 'Goed zo, met de tweede kans!');
@@ -338,16 +348,16 @@ const actions = {
   home: () => go('home'),
   boek: () => go('boek'),
   slot: () => go('slot'),
-  ronde: () => startRound(),
+  ronde: (vak) => startRound(vak || (round && round.vak) || 'rekenen'),
   say: (text) => speak(text),
   kies: (v) => kies(v),
   volgende: () => volgende(),
-  stop: () => { E.addTime(profile, round, now()); save(); round = null; go('home'); },
+  stop: () => { E.addTime(profile, round, now()); save(); go('home'); },
   'tot-morgen': () => go('totmorgen'),
   limit: (v) => { profile.settings.limit = Number(v); save(); render(); },
   probeerStem: () => speak('Hoi! Ik lees de opgaven voor. Hoeveel is acht plus vijf?'),
   voorlezen: (v) => { profile.settings.voorlezen = v === '1'; save(); render(); },
-  zetStart: (id) => { profile.rekenen.pos = E.STARTPUNTEN.find((s) => s.id === id).pos; save(); render(); },
+  zetStart: (arg) => { const [v, id] = arg.split(':'); profile.vakken[v].pos = E.startPos(v, id); save(); render(); },
   export: () => {
     try {
       const blob = new Blob([exportJson()], { type: 'application/json' });
@@ -451,7 +461,7 @@ document.addEventListener('visibilitychange', () => {
 // ---------- start ----------
 
 (async function init() {
-  profile = await loadProfile();
+  profile = E.migrate(await loadProfile());
   if (profile) setVoice(profile.settings.stem);
   loadAudio();
   go(profile ? 'home' : 'start', profile ? {} : { startpunt: 'begin' });

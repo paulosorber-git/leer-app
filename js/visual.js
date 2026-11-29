@@ -7,6 +7,7 @@ export function visualSvg(v) {
   if (v.type === 'frame') return frame(v.parts);
   if (v.type === 'lijn') return lijn(v);
   if (v.type === 'staven') return staven(v);
+  if (v.type === 'klankvak') return klankvak(v.parts);
   return '';
 }
 
@@ -61,5 +62,19 @@ function staven(v) {
     const c = i < v.a ? KLEUR.a : KLEUR.b;
     for (let j = 0; j < 10; j++) out += `<rect x="${x}" y="${4 + j * 18}" width="${w}" height="16" rx="3" fill="${c}" stroke="#2E2418" stroke-width="1.5"/>`;
   }
+  return out + '</svg>';
+}
+
+// Klankvakjes: elk vakje is één klank (aa, oe en ui passen samen in één vakje).
+function klankvak(parts) {
+  const w = 74, gap = 10, H = 86;
+  const W = parts.length * (w + gap) - gap + 8;
+  const esc = (t) => String(t).replace(/[&<>"]/g, '');
+  let out = `<svg class="vis" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${parts.length} klanken: ${parts.map(esc).join(' ')}">`;
+  parts.forEach((k, i) => {
+    const x = 4 + i * (w + gap);
+    out += `<rect x="${x}" y="4" width="${w}" height="${H - 8}" rx="8" fill="#FFFDF8" stroke="#2E2418" stroke-width="3"/>`;
+    out += `<text x="${x + w / 2}" y="${H / 2 + 12}" text-anchor="middle" font-size="34" font-weight="700" fill="#2E2418" font-family="Andika, sans-serif">${esc(k)}</text>`;
+  });
   return out + '</svg>';
 }
