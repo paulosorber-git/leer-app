@@ -1,6 +1,6 @@
 // Service worker: bewaart de app op het apparaat zodat hij zonder internet werkt.
 // Verhoog VERSIE bij elke nieuwe uitgave, dan haalt de app de nieuwe bestanden op.
-const VERSIE = 'leer-app-v0.1.1';
+const VERSIE = 'leer-app-v0.1.2';
 const APP = [
   './', './index.html', './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-512.png',
   './css/app.css',

@@ -28,20 +28,41 @@ const score = (v) => {
   return s;
 };
 
-export function dutchVoices() {
+const quality = (v) => (/premium/i.test(v.voiceURI + v.name) ? 2 : /enhanced|verbeterd/i.test(v.voiceURI + v.name) ? 1 : 0);
+const label = (v) => {
+  const base = v.name.replace(/\s*\(.*\)\s*$/, '').trim();
+  const taal = v.lang === 'nl-BE' ? 'Vlaams' : 'Nederlands';
+  const q = quality(v) === 2 ? ', premium' : quality(v) === 1 ? ', verbeterd' : '';
+  return `${base} (${taal}${q})`;
+};
+
+// iOS geeft sommige stemmen dubbel door. We tonen elke stem één keer en houden
+// bij dubbele namen de beste kwaliteit.
+function uniqueVoices() {
   load();
-  return voices.slice().sort((a, b) => score(b) - score(a)).map((v) => v.name);
+  const best = new Map();
+  for (const v of voices) {
+    const k = label(v);
+    const prev = best.get(k);
+    if (!prev || (v.localService && !prev.localService)) best.set(k, v);
+  }
+  return [...best.values()].sort((a, b) => score(b) + quality(b) * 3 - (score(a) + quality(a) * 3));
 }
 
-export function setVoice(name) { chosen = name || null; }
+// Lijst voor het ouderslot: [{ id, label }]
+export function dutchVoices() {
+  return uniqueVoices().map((v) => ({ id: v.voiceURI || v.name, label: label(v) }));
+}
+
+export function setVoice(id) { chosen = id || null; }
 
 function pickVoice() {
-  load();
+  const list = uniqueVoices();
   if (chosen) {
-    const v = voices.find((x) => x.name === chosen);
+    const v = list.find((x) => x.voiceURI === chosen) || list.find((x) => x.name === chosen);
     if (v) return v;
   }
-  return voices.slice().sort((a, b) => score(b) - score(a))[0] || null;
+  return list[0] || null;
 }
 
 // Ingesproken zinnen: audio/index.json koppelt een zin aan een bestand.
