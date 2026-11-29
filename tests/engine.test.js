@@ -18,7 +18,7 @@ test('3 keer meteen goed op rij: een stap moeilijker', () => {
   play(p, r, 'goed'); r.i++;
   const ev = play(p, r, 'goed');
   assert.equal(ev.omhoog, true);
-  assert.equal(p.rekenen.pos, 1);
+  assert.equal(p.vakken.rekenen.pos, 1);
 });
 
 test('2 keer helemaal fout op rij: een stap terug, nooit onder 0', () => {
@@ -26,12 +26,12 @@ test('2 keer helemaal fout op rij: een stap terug, nooit onder 0', () => {
   const r = E.newRound(p, T0, 1);
   play(p, r, 'fout'); r.i++;
   play(p, r, 'fout');
-  assert.equal(p.rekenen.pos, 1);
+  assert.equal(p.vakken.rekenen.pos, 1);
   const p0 = E.newProfile(T0, { naam: 'Sam' });
   const r0 = E.newRound(p0, T0, 1);
   play(p0, r0, 'fout'); r0.i++;
   play(p0, r0, 'fout');
-  assert.equal(p0.rekenen.pos, 0);
+  assert.equal(p0.vakken.rekenen.pos, 0);
 });
 
 test('tweede kans telt niet als fout voor de niveauregel', () => {
@@ -39,7 +39,7 @@ test('tweede kans telt niet als fout voor de niveauregel', () => {
   const r = E.newRound(p, T0, 1);
   play(p, r, 'tweede'); r.i++;
   play(p, r, 'tweede');
-  assert.equal(p.rekenen.pos, 2);
+  assert.equal(p.vakken.rekenen.pos, 2);
 });
 
 test('fout gemaakte opgave komt na 1, 3 en 7 dagen terug en verdwijnt daarna', () => {
@@ -104,4 +104,34 @@ test('een rondje heeft geen dubbele opgaven en herhaalt het vorige leerdoel op p
 test('bijnaam wordt ingekort en nooit leeg', () => {
   assert.equal(E.newProfile(T0, { naam: '   ' }).kind.naam, 'Sam');
   assert.equal(E.newProfile(T0, { naam: 'x'.repeat(50) }).kind.naam.length, 20);
+});
+
+test('oud profiel (v0.1, alleen rekenen) wordt netjes overgezet', () => {
+  const oud = { v: 1, kind: { naam: 'Noor' }, settings: { limit: 20 }, rekenen: { pos: 4 }, doelen: { 'r3-tel10': { recent: [1], tries: 1, beheerstOp: null } }, review: [], stars: 9, rounds: 2, days: [], time: {}, stickers: ['gold'] };
+  const p = E.migrate(oud);
+  assert.equal(p.vakken.rekenen.pos, 4);
+  assert.equal(p.vakken.lezen.pos, 0);
+  assert.equal(p.rekenen, undefined);
+  assert.deepEqual(p.doelen['r3-tel10'].recent, [1]);
+  assert.ok(p.doelen['l3-hak']);
+  assert.equal(p.stars, 9);
+});
+
+test('lezen: rondje gebruikt leesopgaven en eigen niveau', () => {
+  const p = E.newProfile(T0, { naam: 'Sam' });
+  const r = E.newRound(p, T0, 5, 'lezen');
+  for (let i = 0; i < 3; i++) { r.i = i; E.startItem(p, r, T0); assert.ok(r.item.doel.startsWith('l3-')); E.record(p, r, 'goed', T0); }
+  assert.equal(p.vakken.lezen.pos, 1);
+  assert.equal(p.vakken.rekenen.pos, 0);
+});
+
+test('herhalingen blijven bij hun eigen vak', () => {
+  const p = E.newProfile(T0, { naam: 'Sam' });
+  const r = E.newRound(p, T0, 1, 'rekenen');
+  E.startItem(p, r, T0);
+  E.record(p, r, 'fout', T0);
+  const l = E.newRound(p, T0 + 2 * DAG, 2, 'lezen');
+  E.startItem(p, l, T0 + 2 * DAG);
+  assert.ok(l.item.doel.startsWith('l3-'));
+  assert.equal(l.item.isReview, undefined);
 });

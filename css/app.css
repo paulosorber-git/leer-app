@@ -92,6 +92,7 @@ input[type=text], input:not([type]), select { min-height: 52px; padding: 0 16px;
 .vak { position: relative; flex: 1; min-height: 190px; border: none; box-shadow: var(--schaduw); padding: 34px 28px 26px; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; text-align: left; cursor: pointer; }
 .vak .tag { position: absolute; left: 20px; top: -14px; }
 .vak-reken { background: var(--blauw-l); }
+.vak-lezen { background: var(--groen-l); }
 .vak-later { background: #E6DDCB; cursor: default; box-shadow: none; border: 2px dashed #9C8460; }
 .vak-later .tag { opacity: .55; }
 .vak-titel { font-size: clamp(24px, 2.8vw, 30px); font-weight: 700; line-height: 1.2; }
@@ -114,6 +115,10 @@ input[type=text], input:not([type]), select { min-height: 52px; padding: 0 16px;
 .vraag { margin: 0; font-size: clamp(22px, 2.6vw, 28px); font-weight: 700; color: var(--zacht); }
 .groot { font-size: clamp(64px, 10vw, 104px); font-weight: 700; line-height: 1; letter-spacing: .02em; }
 .hulp { max-width: 100%; overflow-x: auto; }
+.groot.woord { font-size: clamp(56px, 8vw, 88px); letter-spacing: .04em; }
+.groot.zin { font-size: clamp(26px, 3.4vw, 40px); line-height: 1.3; max-width: 22ch; letter-spacing: 0; }
+.beeld .plaatje { width: clamp(110px, 18vh, 170px); height: auto; display: block; background: #fff; border: 3px solid var(--inkt); padding: 8px; box-shadow: 0 5px 0 rgba(60, 60, 40, 0.25); }
+.opties.woorden .optie { font-size: clamp(30px, 4vw, 44px); }
 .vis { max-width: 100%; height: auto; display: block; }
 .opties { display: flex; flex-wrap: wrap; justify-content: center; gap: 22px; }
 .optie { min-width: 140px; min-height: 110px; padding: 0 26px; background: #fff; border: 3px solid var(--inkt); box-shadow: 0 5px 0 rgba(60, 60, 40, 0.25); font-size: clamp(40px, 5vw, 52px); font-weight: 700; cursor: pointer; }
@@ -202,6 +207,10 @@ input[type=text], input:not([type]), select { min-height: 52px; padding: 0 16px;
   .groot { font-size: clamp(48px, 15vw, 72px); }
   .icon-btn { width: 48px; height: 48px; }
   .vis { max-height: 110px; width: auto; }
+  .beeld .plaatje { width: 104px; padding: 4px; }
+  .groot.woord { font-size: clamp(40px, 12vw, 60px); }
+  .groot.zin { font-size: 22px; }
+  .opties.woorden .optie { font-size: 24px; min-height: 64px; }
   .opties { gap: 10px; width: 100%; max-width: 440px; flex-wrap: nowrap; }
   .opgave > :first-child { margin-top: auto; }
   .opgave > :last-child { margin-bottom: auto; }
