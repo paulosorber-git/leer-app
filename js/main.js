@@ -5,8 +5,20 @@ import { loadProfile, saveProfile, saveNow, clearProfile, askPersistent } from '
 import { speak, canSpeak, stopSpeaking, setVoice, dutchVoices, loadAudio } from './speech.js';
 import { mountSticker } from './sticker.js';
 import { visualSvg } from './visual.js';
+import { KAART_W, KAART_H, PROVINCIES, STEDEN, provNaam, kmTussen, kmTussenPunten } from './kaart-nl.js';
+import { punt } from './topo-g5.js';
+import { tijdWoord } from './rekenen-g5.js';
 
-const VAK_STIJL = { rekenen: { tag: 'tag-blauw', kaart: 'vak-reken' }, lezen: { tag: 'tag-groen', kaart: 'vak-lezen' } };
+const VAK_STIJL = {
+  r3: { tag: 'tag-blauw', kaart: 'vak-reken' },
+  l3: { tag: 'tag-groen', kaart: 'vak-lezen' },
+  r5: { tag: 'tag-blauw', kaart: 'vak-reken' },
+  s5: { tag: 'tag-oranje', kaart: 'vak-spelling' },
+  t5: { tag: 'tag-teal', kaart: 'vak-topo' }
+};
+const eersteVak = () => E.vakkenVoor(profile.kind.groep)[0];
+// Waar de helikopter nu staat; het volgende vluchtje start hier.
+let heliPlek = [KAART_W / 2, KAART_H / 2];
 
 const app = document.getElementById('app');
 let profile = null;
@@ -40,12 +52,70 @@ function sticker(kind, tilt = 0) {
 const speakBtn = (text) => (canSpeak() && profile?.settings.voorlezen !== false ? `<button class="icon-btn" data-act="say" data-arg="${esc(text)}" aria-label="Lees voor">${SPEAKER}</button>` : '');
 
 function toonOpgave(key) {
-  const expr = key.split('|')[1];
+  const [doel, expr] = key.split('|');
+  const vak = E.vakVanDoel(doel);
+  if (vak === 's5' || vak === 't5') {
+    try { return E.VAKKEN[vak].mod.fromKey(key).say.replace(/ Tik op de provincie\.$/, ''); } catch (e) { return expr; }
+  }
+  if (vak === 'r5') {
+    if (expr.startsWith('klok ')) { const [h, m] = expr.slice(5).split(':').map(Number); return 'klokkijken: ' + tijdWoord(h, m); }
+    return expr.replace('x', ' × ').replace(':', ' : ').replace(/\+/g, ' + ').replace('-', ' − ');
+  }
   const [soort, arg] = expr.split(':');
   const lees = { hak: 'klanken hakken: ', plak: 'plakken: ', pic: 'woord bij plaatje: ', klank: 'klank in: ' };
   if (lees[soort]) return lees[soort] + arg;
   if (soort === 'rijm' || soort === 'zin') return soort === 'rijm' ? 'rijmen' : 'zinnetje lezen';
   return expr.replace('=', ' = ').replace('-', ' − ').replace('+', ' + ').replace('tel ', 'tellen: ');
+}
+
+// Een antwoord zoals het kind het leest (provincie-id Fryslân heet in de app Friesland).
+const toonAntwoord = (it, a) => (it.kaart && PROVINCIES[a] ? provNaam(a) : String(a));
+
+const HELI = '<g class="heli-body" transform="translate(0 -26) scale(1.35)"><ellipse cx="0" cy="0" rx="17" ry="11" fill="#E8574A" stroke="#2E2418" stroke-width="3"/><path d="M15 -2 L36 -6 L36 2 L15 4 Z" fill="#E8574A" stroke="#2E2418" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="-6" cy="-2" rx="7" ry="5" fill="#BFE3F5" stroke="#2E2418" stroke-width="2"/><line x1="-12" y1="14" x2="12" y2="14" stroke="#2E2418" stroke-width="3" stroke-linecap="round"/><line x1="0" y1="-11" x2="0" y2="-16" stroke="#2E2418" stroke-width="3"/><g class="rotor"><line x1="-26" y1="-17" x2="26" y2="-17" stroke="#2E2418" stroke-width="4" stroke-linecap="round"/></g></g>';
+
+// De kaart van Nederland voor de vlieggame.
+function kaartSvg(it, klaar) {
+  const k = it.kaart;
+  const goedId = it.answer;
+  const fout = ui.wrong;
+  const provKlik = k.modus === 'prov' && !klaar;
+  let out = `<svg class="nl-kaart" viewBox="0 0 ${KAART_W} ${KAART_H}" role="group" aria-label="Kaart van Nederland">`;
+  for (const [id, p] of Object.entries(PROVINCIES)) {
+    let cls = 'prov';
+    if (k.modus === 'prov' && klaar && id === goedId) cls += ' goed';
+    else if (k.modus === 'prov' && id === fout) cls += ' mis';
+    const attrs = provKlik ? ` data-act="kies" data-arg="${esc(id)}" role="button" tabindex="0" aria-label="${esc(provNaam(id))}"` : '';
+    out += `<path class="${cls}${provKlik ? ' klik' : ''}" d="${p.d}"${attrs}/>`;
+  }
+  // Na het antwoord: de namen van de provincies erbij, om van te leren.
+  if (klaar && k.modus === 'prov') {
+    for (const [id, p] of Object.entries(PROVINCIES)) out += `<text class="prov-naam${id === goedId ? ' sterk' : ''}" x="${p.c[0]}" y="${p.c[1]}" text-anchor="middle">${esc(provNaam(id))}</text>`;
+  }
+  const hp = it.expr.startsWith('hp:') ? it.expr.slice(3) : null;
+  if (hp) {
+    const [x, y] = STEDEN[hp].xy;
+    out += `<circle class="stip vast" cx="${x}" cy="${y}" r="9"/><text class="stad-naam sterk" x="${x + 13}" y="${y + 6}">${esc(hp)}</text>`;
+  }
+  if (k.modus === 'stad') {
+    for (const naam of k.steden) {
+      const [x, y] = STEDEN[naam].xy;
+      let cls = 'stip';
+      if (klaar && naam === goedId) cls += ' goed';
+      else if (naam === fout) cls += ' mis';
+      const klik = !klaar ? ` data-act="kies" data-arg="${esc(naam)}" role="button" tabindex="0" aria-label="${esc(naam)}"` : '';
+      out += `<g class="stad${klaar ? '' : ' klik'}"${klik}><circle class="raak" cx="${x}" cy="${y}" r="23"/><circle class="${cls}" cx="${x}" cy="${y}" r="${naam === goedId && klaar ? 10 : 7.5}"/></g>`;
+      if (klaar && (naam === goedId || naam === fout)) out += `<text class="stad-naam${naam === goedId ? ' sterk' : ''}" x="${x + 13}" y="${y + 6}">${esc(naam)}</text>`;
+    }
+  }
+  const [hx, hy] = ui.heliVan || heliPlek;
+  out += `<g class="heli" style="transform: translate(${hx}px, ${hy}px)">${HELI}</g>`;
+  return out + '</svg>';
+}
+
+// Waar je landde en hoe ver dat van het goede antwoord is.
+function landing(it, keuze) {
+  if (it.kaart.modus === 'stad') return `Je landde in ${keuze}. Dat is ${kmTussen(STEDEN[keuze], STEDEN[it.answer])} km van ${it.answer}.`;
+  return `Je landde in ${provNaam(keuze)}. Dat is ongeveer ${kmTussenPunten(PROVINCIES[keuze].c, PROVINCIES[it.answer].c)} km van ${provNaam(it.answer)}.`;
 }
 
 // ---------- schermen ----------
@@ -63,13 +133,10 @@ const screens = {
       <form class="card form" data-form="start">
         <label class="field"><span>Bijnaam van je kind</span><input name="naam" maxlength="20" autocomplete="off" value="${esc(ui.naam || '')}" placeholder="Bijvoorbeeld Sam" required></label>
         <fieldset class="field"><legend>Groep</legend>
-          <div class="chips">
-            <button type="button" class="chip on" aria-pressed="true">Groep 3</button>
-            <button type="button" class="chip" disabled>Groep 5 · komt binnenkort</button>
-          </div>
+          <div class="chips">${E.GROEPEN.map((g) => `<button type="button" class="chip ${(ui.groep || 3) === g ? 'on' : ''}" aria-pressed="${(ui.groep || 3) === g}" data-act="groep" data-arg="${g}">Groep ${g}</button>`).join('')}</div>
         </fieldset>
-        <fieldset class="field"><legend>Waar is je kind met rekenen?</legend>
-          <div class="chips">${E.STARTPUNTEN.map((s) => `<button type="button" class="chip ${ui.startpunt === s.id ? 'on' : ''}" aria-pressed="${ui.startpunt === s.id}" data-act="startpunt" data-arg="${s.id}">${s.label}</button>`).join('')}</div>
+        <fieldset class="field"><legend>Waar is je kind ongeveer in het schooljaar?</legend>
+          <div class="chips">${E.STARTPUNTEN.map((s) => `<button type="button" class="chip ${ui.startpunt === s.id ? 'on' : ''}" aria-pressed="${ui.startpunt === s.id}" data-act="startpunt" data-arg="${s.id}">${s.label(ui.groep || 3)}</button>`).join('')}</div>
           <small class="muted">Geen zorgen: de app past het niveau daarna zelf aan.</small>
         </fieldset>
         <label class="check"><input type="checkbox" name="ok" ${ui.ok ? 'checked' : ''}><span>Ik ben de ouder of verzorger en geef toestemming om de voortgang van mijn kind op dit apparaat te bewaren.</span></label>
@@ -99,11 +166,11 @@ const screens = {
       </header>
       <div class="home-grid">
         <div class="col gap-l">
-          ${op ? `<section class="card pauze"><h2>Je oefentijd voor vandaag is op</h2><p>Morgen kun je weer oefenen. Je eiland en je stickers blijven bewaard.</p></section>` : E.VAK_IDS.map((v) => `
+          ${op ? `<section class="card pauze"><h2>Je oefentijd voor vandaag is op</h2><p>Morgen kun je weer oefenen. Je eiland en je stickers blijven bewaard.</p></section>` : E.vakkenVoor(profile.kind.groep).map((v) => `
           <button class="vak ${VAK_STIJL[v].kaart}" data-act="ronde" data-arg="${v}">
             <span class="tag ${VAK_STIJL[v].tag}">${E.VAKKEN[v].naam}</span>
             <span class="vak-titel">${esc(E.huidigDoel(profile, v).naam)}</span>
-            <span class="vak-sub">5 opgaven</span>
+            <span class="vak-sub">${E.VAKKEN[v].kaart ? 'Vlieggame · 5 vluchtjes' : '5 opgaven'}</span>
           </button>`).join('')}
         </div>
         <section class="eiland">
@@ -132,8 +199,15 @@ const screens = {
       '': 'Kies het goede antwoord.',
       goed: round.attempt === 0 ? 'Goed zo! Meteen goed.' : 'Goed zo! Het lukte met de tweede kans.',
       hint: `Bijna. ${it.hint} Probeer het nog een keer.`,
-      uitleg: `Het goede antwoord is ${it.answer}. Deze komt later nog een keer terug.`
+      uitleg: `Het goede antwoord is ${toonAntwoord(it, it.answer)}. Deze komt later nog een keer terug.`
     }[ui.fb || ''];
+    const kaartFb = it.kaart && ui.wrong != null && ui.fb !== 'goed' ? landing(it, ui.wrong) + ' ' : '';
+    const fbTekst = it.kaart ? ({
+      '': it.kaart.modus === 'prov' ? 'Tik op de provincie op de kaart.' : 'Tik op de goede stip op de kaart.',
+      goed: round.attempt === 0 ? 'Goed geland! Meteen goed.' : 'Goed geland! Het lukte met de tweede kans.',
+      hint: `${kaartFb}${it.hint} Probeer het nog een keer.`,
+      uitleg: `${kaartFb}Kijk, hier ligt ${toonAntwoord(it, it.answer)}. Deze komt later nog een keer terug.`
+    }[ui.fb || '']) : fbText;
     return `
     <main class="page oefen">
       <header class="bar">
@@ -142,21 +216,22 @@ const screens = {
         <ol class="dots" aria-label="Opgave ${round.i + 1} van ${E.RONDE}">${Array.from({ length: E.RONDE }, (_, i) => `<li class="${i < round.i ? 'done' : i === round.i ? 'now' : ''}"></li>`).join('')}</ol>
         <button class="btn btn-ghost small" data-act="stop"><span class="lang">Stoppen mag altijd</span><span class="kort">Stoppen</span></button>
       </header>
-      <section class="card opgave">
+      <section class="card opgave${it.kaart ? ' met-kaart' : ''}">
         <div class="row gap-m"><h1 class="vraag">${esc(it.vraag)}</h1>${speakBtn(it.groot ? it.say : it.vraag)}</div>
         ${it.beeld || (it.beeldNaHint && (ui.fb === 'hint' || klaar)) ? `<div class="beeld">${plaatje(it.beeld || it.beeldNaHint)}</div>` : ''}
         ${it.groot ? `<p class="groot${it.zin ? ' zin' : it.klein ? ' woord' : ''}">${esc(it.groot)}</p>` : ''}
         ${hulp && it.visual ? `<div class="hulp">${visualSvg(it.visual)}</div>` : ''}
-        <div class="opties${typeof it.answer === 'string' ? ' woorden' : ''}">${it.options.map((o) => {
+        ${it.kaart ? `<div class="kaart-wrap">${kaartSvg(it, klaar)}</div>` : ''}
+        ${it.kaart ? '' : `<div class="opties${typeof it.answer === 'string' ? ' woorden' : ''}">${it.options.map((o) => {
           let cls = '';
           if (klaar && E.isGoed(it, o)) cls = 'goed';
           else if (String(o) === String(ui.wrong) && ui.fb !== 'goed') cls = 'mis';
           return `<button class="optie ${cls}" data-act="kies" data-arg="${esc(o)}" ${klaar ? 'aria-disabled="true"' : ''}>${esc(o)}</button>`;
-        }).join('')}</div>
+        }).join('')}</div>`}
       </section>
       <div class="feedback" aria-live="polite">
         ${maatje(profile.kind.maatje, 88, ui.fb === 'goed')}
-        <p class="bubbel bubbel-${ui.fb || 'leeg'}">${esc(fbText)}</p>
+        <p class="bubbel bubbel-${ui.fb || 'leeg'}">${esc(fbTekst)}</p>
         ${klaar ? `<button class="btn btn-primary" data-act="volgende" autofocus>${round.i >= E.RONDE - 1 ? 'Ronde afmaken' : 'Volgende'}</button>` : ''}
       </div>
     </main>`;
@@ -200,7 +275,7 @@ const screens = {
       </header>
       <div class="boek">
         ${E.STICKER_ORDER.map((k, i) => (profile.stickers.includes(k) ? `<div class="slot">${sticker(k, [3, -2, 2, -3][i])}</div>` : `<div class="slot"><div class="leeg-slot"><span>?</span><p>${esc(E.STICKERS[k].how)}</p></div></div>`)).join('')}
-        <div class="slot"><div class="leeg-slot later"><span>?</span><p>Komt later: de vlieggame</p></div></div>
+        <div class="slot"><div class="leeg-slot later"><span>?</span><p>Komt later: vlaggen</p></div></div>
         <div class="slot"><div class="leeg-slot later"><span>?</span><p>Komt later: schrijven</p></div></div>
       </div>
     </main>`,
@@ -228,7 +303,7 @@ const screens = {
         <section class="panel">
           <h2>Vandaag en totaal</h2>
           <p>Vandaag ${E.minutesToday(profile, t)} minuten · ${profile.rounds} rondjes in totaal · ${profile.days.length} ${profile.days.length === 1 ? 'dag' : 'dagen'} geoefend</p>
-          ${E.VAK_IDS.map((v) => `
+          ${E.vakkenVoor(profile.kind.groep).map((v) => `
           <h2>${E.VAKKEN[v].naam}</h2>
           <ul class="doelen">${E.VAKKEN[v].mod.DOELEN.map((d, i) => {
             const st = profile.doelen[d.id];
@@ -249,8 +324,11 @@ const screens = {
           ${dutchVoices().length ? `<label class="label" for="stem">Stem van het apparaat</label>
           <div class="row gap-s"><select id="stem" data-field="stem">${[{ id: '', label: 'Automatisch (vrouwenstem als die er is)' }, ...dutchVoices()].map((v) => `<option value="${esc(v.id)}" ${(profile.settings.stem || '') === v.id ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select><button class="btn btn-ghost small" data-act="probeerStem">Probeer</button></div>
           <small class="muted">Tip voor iPhone en iPad: download in Instellingen › Toegankelijkheid › Gesproken materiaal › Stemmen › Nederlands de stem Claire (Verbeterd).</small>` : ''}
-          ${E.VAK_IDS.map((v) => `<p class="label">Startpunt ${E.VAKKEN[v].naam.toLowerCase()}</p>
-          <div class="chips">${E.STARTPUNTEN.map((s) => `<button class="chip" data-act="zetStart" data-arg="${v}:${s.id}">${s.label}</button>`).join('')}</div>
+          <p class="label">Groep</p>
+          <div class="chips">${E.GROEPEN.map((g) => `<button class="chip ${profile.kind.groep === g ? 'on' : ''}" aria-pressed="${profile.kind.groep === g}" data-act="zetGroep" data-arg="${g}">Groep ${g}</button>`).join('')}</div>
+          <small class="muted">De voortgang van elke groep blijft bewaard als je wisselt.</small>
+          ${E.vakkenVoor(profile.kind.groep).map((v) => `<p class="label">Startpunt ${E.VAKKEN[v].naam.toLowerCase()}</p>
+          <div class="chips">${E.STARTPUNTEN.map((s) => `<button class="chip" data-act="zetStart" data-arg="${v}:${s.id}">${s.label(profile.kind.groep)}</button>`).join('')}</div>
           <small class="muted">Nu: ${esc(E.huidigDoel(profile, v).naam)}</small>`).join('')}
           <p class="label">Bijnaam</p>
           <form class="row gap-s" data-form="naam"><input name="naam" maxlength="20" value="${esc(profile.kind.naam)}" aria-label="Bijnaam"><button class="btn btn-ghost small" type="submit">Opslaan</button></form>
@@ -276,6 +354,14 @@ function render() {
   cleanups = [];
   app.innerHTML = screens[ui.screen]();
   app.querySelectorAll('canvas[data-sticker]').forEach((c) => cleanups.push(mountSticker(c, c.dataset.sticker)));
+  const heli = app.querySelector('.heli');
+  if (heli && ui.heliNaar) {
+    const [x, y] = ui.heliNaar;
+    heliPlek = ui.heliNaar;
+    ui.heliVan = null;
+    ui.heliNaar = null;
+    requestAnimationFrame(() => requestAnimationFrame(() => { heli.classList.add('vliegt'); heli.style.transform = `translate(${x}px, ${y}px)`; }));
+  }
   const focus = app.querySelector('[autofocus]') || app.querySelector('h1');
   if (focus) {
     if (!focus.hasAttribute('tabindex') && focus.tagName === 'H1') focus.setAttribute('tabindex', '-1');
@@ -296,7 +382,7 @@ function save() {
 
 // ---------- acties ----------
 
-function startRound(vak = 'rekenen') {
+function startRound(vak = eersteVak()) {
   if (E.limitReached(profile, now())) return go('home');
   round = E.newRound(profile, now(), Math.floor(Math.random() * 1e6), vak);
   E.startItem(profile, round, now());
@@ -308,6 +394,10 @@ function kies(val) {
   if (ui.fb === 'goed' || ui.fb === 'uitleg') return;
   const it = round.item;
   const v = val;
+  if (it.kaart) {
+    ui.heliVan = heliPlek;
+    ui.heliNaar = punt(v);
+  }
   if (E.isGoed(it, v)) {
     E.record(profile, round, round.attempt === 0 ? 'goed' : 'tweede', now());
     ui.fb = 'goed';
@@ -316,11 +406,12 @@ function kies(val) {
     round.attempt = 1;
     ui.fb = 'hint';
     ui.wrong = v;
-    if (profile.settings.voorlezen) speak('Bijna. ' + it.hint);
+    if (profile.settings.voorlezen) speak((it.kaart ? landing(it, v) + ' ' : 'Bijna. ') + it.hint);
   } else {
     E.record(profile, round, 'fout', now());
     ui.fb = 'uitleg';
     ui.wrong = v;
+    if (it.kaart && profile.settings.voorlezen) speak(`${landing(it, v)} Kijk, hier ligt ${toonAntwoord(it, it.answer)}.`);
   }
   save();
   render();
@@ -343,12 +434,14 @@ function exportJson() {
 }
 
 const actions = {
-  startpunt: (id) => { ui.startpunt = id; render(); },
+  startpunt: (id) => { ui.startpunt = id; ui.naam = app.querySelector('input[name=naam]')?.value ?? ui.naam; render(); },
   kiesMaatje: (i) => { profile.kind.maatje = Number(i); save(); render(); },
   home: () => go('home'),
   boek: () => go('boek'),
   slot: () => go('slot'),
-  ronde: (vak) => startRound(vak || (round && round.vak) || 'rekenen'),
+  ronde: (vak) => startRound(E.VAKKEN[vak] ? vak : round && E.VAKKEN[round.vak] ? round.vak : eersteVak()),
+  groep: (g) => { ui.groep = Number(g); ui.naam = app.querySelector('input[name=naam]')?.value ?? ui.naam; render(); },
+  zetGroep: (g) => { profile.kind.groep = Number(g); round = null; save(); render(); },
   say: (text) => speak(text),
   kies: (v) => kies(v),
   volgende: () => volgende(),
@@ -417,7 +510,7 @@ app.addEventListener('submit', async (e) => {
   const form = e.target;
   if (form.dataset.form === 'start') {
     if (!ui.ok) return;
-    profile = E.newProfile(now(), { naam: form.naam.value, groep: 3, startpunt: ui.startpunt || 'begin' });
+    profile = E.newProfile(now(), { naam: form.naam.value, groep: ui.groep || 3, startpunt: ui.startpunt || 'begin' });
     await saveNow(profile);
     askPersistent();
     go('maatje');
@@ -443,6 +536,10 @@ function holdEnd() {
 app.addEventListener('pointerdown', (e) => { const el = e.target.closest('[data-hold]'); if (el) { e.preventDefault(); holdStart(el); } });
 ['pointerup', 'pointercancel'].forEach((t) => app.addEventListener(t, holdEnd, true));
 app.addEventListener('pointerleave', (e) => { if (e.target.matches && e.target.matches('[data-hold]')) holdEnd(); }, true);
+app.addEventListener('keydown', (e) => {
+  const kaartKnop = e.target.closest && e.target.closest('svg [data-act]');
+  if (kaartKnop && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); kaartKnop.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
+});
 app.addEventListener('keydown', (e) => { const el = e.target.closest('[data-hold]'); if (el && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); holdStart(el); } });
 app.addEventListener('keyup', (e) => { if (e.target.closest('[data-hold]')) holdEnd(); });
 app.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-hold]')) e.preventDefault(); });

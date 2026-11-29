@@ -1,14 +1,22 @@
 // Niveauregel, herhaling, sterren, stickers en oefentijd, voor elk vak.
 // Bewust een vaste regel en geen lerend systeem (zie fase 5: AI-verordening).
 
-import * as REKENEN from './rekenen-g3.js';
-import * as LEZEN from './lezen-g3.js';
+import * as R3 from './rekenen-g3.js';
+import * as L3 from './lezen-g3.js';
+import * as R5 from './rekenen-g5.js';
+import * as S5 from './spelling-g5.js';
+import * as T5 from './topo-g5.js';
 
 export const VAKKEN = {
-  rekenen: { naam: 'Rekenen', mod: REKENEN, start: { begin: 0, midden: 2, eind: 6 } },
-  lezen: { naam: 'Lezen', mod: LEZEN, start: { begin: 0, midden: 2, eind: 4 } }
+  r3: { naam: 'Rekenen', groep: 3, mod: R3, start: { begin: 0, midden: 2, eind: 6 } },
+  l3: { naam: 'Lezen', groep: 3, mod: L3, start: { begin: 0, midden: 2, eind: 4 } },
+  r5: { naam: 'Rekenen', groep: 5, mod: R5, start: { begin: 0, midden: 2, eind: 5 } },
+  s5: { naam: 'Spelling', groep: 5, mod: S5, start: { begin: 0, midden: 2, eind: 4 } },
+  t5: { naam: 'Topografie', groep: 5, mod: T5, start: { begin: 0, midden: 1, eind: 2 }, kaart: true }
 };
 export const VAK_IDS = Object.keys(VAKKEN);
+export const GROEPEN = [3, 5];
+export const vakkenVoor = (groep) => VAK_IDS.filter((v) => VAKKEN[v].groep === groep);
 const ALLE_DOELEN = VAK_IDS.flatMap((v) => VAKKEN[v].mod.DOEL_IDS);
 export const vakVanDoel = (doel) => VAK_IDS.find((v) => VAKKEN[v].mod.DOEL_IDS.includes(doel));
 
@@ -19,9 +27,9 @@ export const HERHAAL_DAGEN = [1, 3, 7];
 const DAG = 24 * 60 * 60 * 1000;
 
 export const STARTPUNTEN = [
-  { id: 'begin', label: 'Net begonnen' },
-  { id: 'midden', label: 'Halverwege het jaar' },
-  { id: 'eind', label: 'Bijna groep 4' }
+  { id: 'begin', label: () => 'Net begonnen' },
+  { id: 'midden', label: () => 'Halverwege het jaar' },
+  { id: 'eind', label: (groep) => `Bijna groep ${groep + 1}` }
 ];
 export const startPos = (vak, id) => VAKKEN[vak].start[id] ?? 0;
 
@@ -32,12 +40,12 @@ export function dayKey(t) {
 
 export function newProfile(now, { naam, groep = 3, startpunt = 'begin' }) {
   return migrate({
-    v: 2,
+    v: 3,
     createdAt: now,
     consentAt: now,
     kind: { naam: naam.trim().slice(0, 20) || 'Sam', groep, maatje: 0 },
     settings: { limit: 20, voorlezen: true, schrift: 'verbonden', methode: '' },
-    vakken: { rekenen: { pos: startPos('rekenen', startpunt) }, lezen: { pos: startPos('lezen', 'begin') } },
+    vakken: Object.fromEntries(VAK_IDS.map((v) => [v, { pos: VAKKEN[v].groep === groep ? startPos(v, startpunt) : 0 }])),
     doelen: {},
     review: [],
     stars: 0,
@@ -52,12 +60,15 @@ export function newProfile(now, { naam, groep = 3, startpunt = 'begin' }) {
 // Profielen uit versie 0.1 (alleen rekenen) aanvullen voor de nieuwe vakken.
 export function migrate(p) {
   if (!p) return p;
-  if (!p.vakken) p.vakken = { rekenen: p.rekenen || { pos: 0 } };
+  if (!p.vakken) p.vakken = { r3: p.rekenen || { pos: 0 } };
   delete p.rekenen;
+  // v0.2 gebruikte 'rekenen' en 'lezen' als naam (groep 3)
+  if (p.vakken.rekenen) { p.vakken.r3 = p.vakken.rekenen; delete p.vakken.rekenen; }
+  if (p.vakken.lezen) { p.vakken.l3 = p.vakken.lezen; delete p.vakken.lezen; }
   for (const v of VAK_IDS) if (!p.vakken[v]) p.vakken[v] = { pos: 0 };
   p.doelen = p.doelen || {};
   for (const id of ALLE_DOELEN) if (!p.doelen[id]) p.doelen[id] = { recent: [], tries: 0, beheerstOp: null };
-  p.v = 2;
+  p.v = 3;
   return p;
 }
 
@@ -79,7 +90,7 @@ export function huidigDoel(p, vak) {
   return mod.DOELEN[p.vakken[vak].pos];
 }
 
-export function newRound(p, now, seed, vak = 'rekenen') {
+export function newRound(p, now, seed, vak = 'r3') {
   return { vak, i: 0, items: [], streak: 0, failStreak: 0, startedAt: now, seed, goed: 0, tweede: 0, fout: 0, sterren: 0, omhoog: false, terug: false, item: null, attempt: 0 };
 }
 

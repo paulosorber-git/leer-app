@@ -1,10 +1,10 @@
-# Leer-app — versie 0.2 (rekenen en lezen groep 3)
+# Leer-app — versie 0.3 (groep 3 en groep 5, met de vlieggame)
 
 Eerste werkende versie van de leer-app uit het ontwerpdocument (fase 7). Gewone HTML, CSS en JavaScript, zonder framework en zonder bouwstap: de bestanden werken zoals ze zijn.
 
 ## Wat zit erin
 
-- **Ouder start:** bijnaam, groep 3, startpunt (net begonnen / halverwege / bijna groep 4) en toestemming.
+- **Ouder start:** bijnaam, groep 3 of 5, startpunt (net begonnen / halverwege / bijna volgende groep) en toestemming. Achter het ouderslot kun je van groep wisselen; de voortgang per groep blijft bewaard.
 - **Maatje kiezen** (ster, robot of bolletje).
 - **Thuisscherm** met eiland dat groeit (1 boom per 4 sterren) en het verzamelboek.
 - **Rekenen groep 3**, 9 leerdoelen als ladder:
@@ -12,6 +12,9 @@ Eerste werkende versie van de leer-app uit het ontwerpdocument (fase 7). Gewone 
 - **Rondje van 5 opgaven** met voorleesknop, hulpplaatje (vijf- en tienstructuur, getallenlijn, tientallen), hint en tweede kans.
 - **Lezen groep 3**, 6 leerdoelen als ladder, los van de leesmethode:
   klanken hakken → klanken plakken → woord bij plaatje → rijmen → lange en lastige klanken (aa, oe, ui, ij…) → zinnetjes lezen. Met 18 eigen plaatjes in de papierstijl.
+- **Rekenen groep 5**, 8 leerdoelen: tafels 1-5 en 10 → tafels 6-9 → delen → plus tot 100 → min tot 100 → klokkijken (hele, halve en kwartieren) → getallen tot 1000 → plus tot 1000.
+- **Spelling groep 5**, 6 leerdoelen met zinnen: d of t aan het eind → ei of ij → au of ou → ng of nk → meervoud → -ig en -lijk.
+- **Topografie groep 5: de vlieggame.** Een helikopter vliegt over de kaart van Nederland naar waar je tikt. 4 leerdoelen: provincies → hoofdsteden → bij welke provincie hoort deze hoofdstad → 30 grote steden. Fout geland? Dan zegt de app waar je landde en hoeveel kilometer dat van het goede antwoord is.
 - **Vaste niveauregel** (geen AI): 3 keer meteen goed op rij → stapje omhoog; 2 keer helemaal fout op rij → stapje terug. Op plek 4 van elk rondje een opgave van het vorige leerdoel.
 - **Herhaling:** een opgave die twee keer fout ging komt na 1, 3 en 7 dagen terug.
 - **Stickers** (3D, WebGL) met vaste, zichtbare regels: eerste rondje, 5 rondjes, 3 dagen, een leerdoel beheerst (8 van de laatste 10 meteen goed).
@@ -44,6 +47,9 @@ De tests maken per leerdoel 5000 rekenopgaven en 3000 leesopgaven en controleren
 | `js/rekenen-g3.js` | Leerdoelen, opgavevormen, hints, nakijken |
 | `js/lezen-g3.js` | Leerdoelen lezen, woordkaarten met klanken, nakijken |
 | `js/plaatjes.js` | Plaatjes bij de leesoefeningen |
+| `js/rekenen-g5.js`, `js/spelling-g5.js` | Leerdoelen groep 5 |
+| `js/kaart-nl.js` | Kaart van Nederland: provincies, 30 steden, afstanden |
+| `js/topo-g5.js` | Leerdoelen topografie (vlieggame) |
 | `js/engine.js` | Niveauregel per vak, herhaling, sterren, stickers, oefentijd |
 | `js/main.js` | Schermen en bediening |
 | `js/store.js` | Opslag op het apparaat |
@@ -57,10 +63,15 @@ De tests maken per leerdoel 5000 rekenopgaven en 3000 leesopgaven en controleren
 
 - **Server en synchronisatie.** Alles staat alleen op het apparaat. Safari kan die opslag wissen; tot de server er is, kan de ouder een kopie bewaren. Een kopie terugzetten komt samen met de server.
 - **Ingesproken audio.** Nu leest de stem van het apparaat voor; die verschilt per tablet.
-- **Groep 5, de vlieggame en de schrijfles.**
+- **De andere groepen en de schrijfles.**
+- **Topografie later:** vlaggen, dorpen, meren en rivieren, en daarna Europa en de wereld (landen, hoofdsteden, vlaggen).
 - **Klanken laten horen.** De stem van het apparaat spreekt losse klanken (mmm, aa) niet goed uit; dat komt met de ingesproken juf-stem.
 - **Lettertypen offline:** Andika en Grandstander komen van Google Fonts en worden bij het eerste gebruik bewaard. Voor de echte versie zetten we ze bij de app zelf.
 
 ## Privacy
 
 Geen tracking, geen analytics, geen reclame, geen verbindingen behalve Google Fonts. Bewaard wordt alleen: bijnaam, groep, maatje, instellingen, voortgang per leerdoel, de opgaven die terugkomen, sterren, stickers en oefenminuten per dag (laatste 60 dagen).
+
+## Bronnen
+
+Provinciegrenzen: CBS en Kadaster, via cartomap (provincie_2023), licentie CC BY 4.0. Vereenvoudigd voor de app.

@@ -8,6 +8,7 @@ export function visualSvg(v) {
   if (v.type === 'lijn') return lijn(v);
   if (v.type === 'staven') return staven(v);
   if (v.type === 'klankvak') return klankvak(v.parts);
+  if (v.type === 'klok') return klok(v.h, v.m);
   return '';
 }
 
@@ -76,5 +77,26 @@ function klankvak(parts) {
     out += `<rect x="${x}" y="4" width="${w}" height="${H - 8}" rx="8" fill="#FFFDF8" stroke="#2E2418" stroke-width="3"/>`;
     out += `<text x="${x + w / 2}" y="${H / 2 + 12}" text-anchor="middle" font-size="34" font-weight="700" fill="#2E2418" font-family="Andika, sans-serif">${esc(k)}</text>`;
   });
+  return out + '</svg>';
+}
+
+// Klok met wijzers. Kleine wijzer schuift mee met de minuten, net als een echte klok.
+function klok(h, m) {
+  const c = 100, R = 88;
+  let out = `<svg class="vis klok" viewBox="0 0 200 200" width="220" height="220" role="img" aria-label="klok">`;
+  out += `<circle cx="${c}" cy="${c}" r="${R}" fill="#FFFDF8" stroke="#2E2418" stroke-width="5"/>`;
+  for (let i = 1; i <= 12; i++) {
+    const a = (i / 12) * 2 * Math.PI;
+    const x = c + Math.sin(a) * (R - 22), y = c - Math.cos(a) * (R - 22) + 7;
+    out += `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="20" font-weight="700" fill="#2E2418" font-family="Andika, sans-serif">${i}</text>`;
+  }
+  for (let i = 0; i < 60; i++) {
+    const a = (i / 60) * 2 * Math.PI, l = i % 5 === 0 ? 8 : 4;
+    out += `<line x1="${(c + Math.sin(a) * (R - 2)).toFixed(1)}" y1="${(c - Math.cos(a) * (R - 2)).toFixed(1)}" x2="${(c + Math.sin(a) * (R - 2 - l)).toFixed(1)}" y2="${(c - Math.cos(a) * (R - 2 - l)).toFixed(1)}" stroke="#2E2418" stroke-width="${i % 5 === 0 ? 2.5 : 1.2}"/>`;
+  }
+  const am = (m / 60) * 2 * Math.PI, ah = (((h % 12) + m / 60) / 12) * 2 * Math.PI;
+  out += `<line x1="${c}" y1="${c}" x2="${(c + Math.sin(ah) * 44).toFixed(1)}" y2="${(c - Math.cos(ah) * 44).toFixed(1)}" stroke="#2E2418" stroke-width="9" stroke-linecap="round"/>`;
+  out += `<line x1="${c}" y1="${c}" x2="${(c + Math.sin(am) * 68).toFixed(1)}" y2="${(c - Math.cos(am) * 68).toFixed(1)}" stroke="#3D7CC9" stroke-width="5" stroke-linecap="round"/>`;
+  out += `<circle cx="${c}" cy="${c}" r="6" fill="#2E2418"/>`;
   return out + '</svg>';
 }
