@@ -2,7 +2,7 @@ import { esc } from './dom.js';
 import { DOELEN, DOEL_IDS } from './rekenen-g3.js';
 import * as E from './engine.js';
 import { loadProfile, saveProfile, saveNow, clearProfile, askPersistent } from './store.js';
-import { speak, canSpeak, stopSpeaking } from './speech.js';
+import { speak, canSpeak, stopSpeaking, setVoice, dutchVoices, loadAudio } from './speech.js';
 import { mountSticker } from './sticker.js';
 import { visualSvg } from './visual.js';
 
@@ -129,12 +129,12 @@ const screens = {
       uitleg: `Het goede antwoord is ${it.answer}. Deze komt later nog een keer terug.`
     }[ui.fb || ''];
     return `
-    <main class="page">
+    <main class="page oefen">
       <header class="bar">
         <span class="tag tag-blauw">Rekenen</span>
         <span class="muted">${esc(DOELEN[DOEL_IDS.indexOf(it.doel)].kort)}${it.isReview ? ' · herhaling' : ''}</span>
         <ol class="dots" aria-label="Opgave ${round.i + 1} van ${E.RONDE}">${Array.from({ length: E.RONDE }, (_, i) => `<li class="${i < round.i ? 'done' : i === round.i ? 'now' : ''}"></li>`).join('')}</ol>
-        <button class="btn btn-ghost small" data-act="stop">Stoppen mag altijd</button>
+        <button class="btn btn-ghost small" data-act="stop"><span class="lang">Stoppen mag altijd</span><span class="kort">Stoppen</span></button>
       </header>
       <section class="card opgave">
         <div class="row gap-m"><h1 class="vraag">${esc(it.vraag)}</h1>${speakBtn(it.groot ? it.say : it.vraag)}</div>
@@ -236,6 +236,9 @@ const screens = {
           <p class="label">Voorlezen</p>
           <div class="chips"><button class="chip ${profile.settings.voorlezen ? 'on' : ''}" aria-pressed="${profile.settings.voorlezen}" data-act="voorlezen" data-arg="1">Aan</button><button class="chip ${!profile.settings.voorlezen ? 'on' : ''}" aria-pressed="${!profile.settings.voorlezen}" data-act="voorlezen" data-arg="0">Uit</button></div>
           ${canSpeak() ? '' : '<small class="muted">Dit apparaat kan niet voorlezen.</small>'}
+          ${dutchVoices().length ? `<label class="label" for="stem">Stem van het apparaat</label>
+          <div class="row gap-s"><select id="stem" data-field="stem">${['', ...dutchVoices()].map((n) => `<option value="${esc(n)}" ${(profile.settings.stem || '') === n ? 'selected' : ''}>${n ? esc(n) : 'Automatisch (vrouwenstem als die er is)'}</option>`).join('')}</select><button class="btn btn-ghost small" data-act="probeerStem">Probeer</button></div>
+          <small class="muted">Tip voor iPhone en iPad: download in Instellingen › Toegankelijkheid › Gesproken materiaal › Stemmen › Nederlands de stem Claire (Verbeterd).</small>` : ''}
           <p class="label">Startpunt rekenen</p>
           <div class="chips">${E.STARTPUNTEN.map((s) => `<button class="chip" data-act="zetStart" data-arg="${s.id}">${s.label}</button>`).join('')}</div>
           <small class="muted">Nu: ${esc(DOELEN[profile.rekenen.pos].naam)}</small>
@@ -342,6 +345,7 @@ const actions = {
   stop: () => { E.addTime(profile, round, now()); save(); round = null; go('home'); },
   'tot-morgen': () => go('totmorgen'),
   limit: (v) => { profile.settings.limit = Number(v); save(); render(); },
+  probeerStem: () => speak('Hoi! Ik lees de opgaven voor. Hoeveel is acht plus vijf?'),
   voorlezen: (v) => { profile.settings.voorlezen = v === '1'; save(); render(); },
   zetStart: (id) => { profile.rekenen.pos = E.STARTPUNTEN.find((s) => s.id === id).pos; save(); render(); },
   export: () => {
@@ -381,6 +385,12 @@ app.addEventListener('click', (e) => {
 });
 
 app.addEventListener('change', (e) => {
+  if (e.target.dataset.field === 'stem' && profile) {
+    profile.settings.stem = e.target.value;
+    setVoice(e.target.value);
+    save();
+    return;
+  }
   if (e.target.name === 'ok' && ui.screen === 'start') {
     ui.ok = e.target.checked;
     ui.naam = app.querySelector('input[name=naam]').value;
@@ -442,6 +452,8 @@ document.addEventListener('visibilitychange', () => {
 
 (async function init() {
   profile = await loadProfile();
+  if (profile) setVoice(profile.settings.stem);
+  loadAudio();
   go(profile ? 'home' : 'start', profile ? {} : { startpunt: 'begin' });
   if ('serviceWorker' in navigator) {
     try { await navigator.serviceWorker.register('./sw.js'); } catch (e) { /* hier geen offline-modus */ }
