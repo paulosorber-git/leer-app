@@ -146,7 +146,9 @@ test('profiel uit v0.2 (rekenen en lezen) wordt overgezet naar groep 3', () => {
 
 test('groep 5: startpunt geldt voor alle vakken van groep 5', () => {
   const p = E.newProfile(T0, { naam: 'Noor', groep: 5, startpunt: 'midden' });
-  assert.deepEqual(E.vakkenVoor(5), ['r5', 's5', 't5']);
+  assert.deepEqual(E.vakkenVoor(5), ['r5', 's5', 't5', 'e5']);
+  assert.deepEqual(E.hoofdvakkenVoor(5), ['r5', 's5', 't5']);
+  assert.equal(p.vakken.e5.pos, 0);
   assert.equal(p.vakken.r5.pos, 2);
   assert.equal(p.vakken.t5.pos, 1);
   assert.equal(p.vakken.r3.pos, 0);

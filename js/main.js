@@ -5,8 +5,12 @@ import { loadProfile, saveProfile, saveNow, clearProfile, askPersistent } from '
 import { speak, canSpeak, stopSpeaking, setVoice, dutchVoices, loadAudio } from './speech.js';
 import { mountSticker } from './sticker.js';
 import { visualSvg } from './visual.js';
-import { KAART_W, KAART_H, PROVINCIES, STEDEN, provNaam, kmTussen, kmTussenPunten } from './kaart-nl.js';
-import { punt } from './topo-g5.js';
+import { PROVINCIES, STEDEN, provNaam, ligging } from './kaart-nl.js';
+import { LANDEN, LAND_NAMEN } from './kaart-eu.js';
+import { KAARTEN, kaartSvg, koppelZoom, zoomKnop, zoomKnoppen } from './kaart-ui.js';
+import { vlagSvg, VLAG_LANDEN } from './vlaggen.js';
+import { KLEUREN, burenTekst } from './europa.js';
+import { liggingEU } from './kaart-eu.js';
 import { tijdWoord } from './rekenen-g5.js';
 
 const VAK_STIJL = {
@@ -14,11 +18,31 @@ const VAK_STIJL = {
   l3: { tag: 'tag-groen', kaart: 'vak-lezen' },
   r5: { tag: 'tag-blauw', kaart: 'vak-reken' },
   s5: { tag: 'tag-oranje', kaart: 'vak-spelling' },
-  t5: { tag: 'tag-teal', kaart: 'vak-topo' }
+  t5: { tag: 'tag-teal', kaart: 'vak-topo' },
+  e5: { tag: 'tag-teal', kaart: 'vak-topo' }
 };
-const eersteVak = () => E.vakkenVoor(profile.kind.groep)[0];
-// Waar de helikopter nu staat; het volgende vluchtje start hier.
-let heliPlek = [KAART_W / 2, KAART_H / 2];
+const eersteVak = () => E.hoofdvakkenVoor(profile.kind.groep)[0];
+// Waar de helikopter nu staat (per kaart); het volgende vluchtje start hier.
+const heliPlek = {};
+const startPlek = (k) => heliPlek[k] || [KAARTEN[k].w / 2, KAARTEN[k].h / 2];
+let heliRichting = 1;
+const kaartId = (it) => (it.kaart && it.kaart.id) || 'nl';
+
+// Missies maken de vlieggame spannend, zonder tijdsdruk.
+const MISSIES = [
+  { naam: 'Postbode', zin: 'Breng de post naar', bezorgd: 'Bezorgd!', klaar: 'brieven bezorgd', goed: 'De post is bezorgd!' },
+  { naam: 'Pizzakoerier', zin: 'Bezorg de pizza in', bezorgd: 'Pizza!', klaar: "pizza's bezorgd", goed: 'Pizza bezorgd! Nog warm.' },
+  { naam: 'Dierenarts', zin: 'Vlieg de dierenarts naar', bezorgd: 'Geholpen!', klaar: 'dieren geholpen', goed: 'Het dier is geholpen!' },
+  { naam: 'Feestvlucht', zin: 'Breng de ballonnen naar', bezorgd: 'Feest!', klaar: 'feestjes gered', goed: 'Het feest kan beginnen!' }
+];
+const missieVan = (r) => MISSIES[r.seed % MISSIES.length];
+// Opgaven die "Vlieg naar ..." vragen, krijgen de zin van de missie.
+function missieVraag(it) {
+  if (!it.kaart || !round || !/^Vlieg naar/.test(it.vraag)) return null;
+  const m = missieVan(round);
+  return it.kaart.modus === 'prov' ? `${m.zin} de provincie` : m.zin;
+}
+const zegOpgave = (it) => { const mv = missieVraag(it); return mv ? `${mv} ${it.groot}.` : it.groot ? it.say : it.vraag; };
 
 const app = document.getElementById('app');
 let profile = null;
@@ -54,6 +78,9 @@ const speakBtn = (text) => (canSpeak() && profile?.settings.voorlezen !== false 
 function toonOpgave(key) {
   const [doel, expr] = key.split('|');
   const vak = E.vakVanDoel(doel);
+  if (vak === 'e5') {
+    try { const it = E.VAKKEN.e5.mod.fromKey(key); return `${E.VAKKEN.e5.mod.DOELEN.find((d) => d.id === doel).kort}: ${it.answer}`; } catch (e) { return expr; }
+  }
   if (vak === 's5' || vak === 't5') {
     try { return E.VAKKEN[vak].mod.fromKey(key).say.replace(/ Tik op de provincie\.$/, ''); } catch (e) { return expr; }
   }
@@ -69,53 +96,79 @@ function toonOpgave(key) {
 }
 
 // Een antwoord zoals het kind het leest (provincie-id Fryslân heet in de app Friesland).
-const toonAntwoord = (it, a) => (it.kaart && PROVINCIES[a] ? provNaam(a) : String(a));
-
-const HELI = '<g class="heli-body" transform="translate(0 -26) scale(1.35)"><ellipse cx="0" cy="0" rx="17" ry="11" fill="#E8574A" stroke="#2E2418" stroke-width="3"/><path d="M15 -2 L36 -6 L36 2 L15 4 Z" fill="#E8574A" stroke="#2E2418" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="-6" cy="-2" rx="7" ry="5" fill="#BFE3F5" stroke="#2E2418" stroke-width="2"/><line x1="-12" y1="14" x2="12" y2="14" stroke="#2E2418" stroke-width="3" stroke-linecap="round"/><line x1="0" y1="-11" x2="0" y2="-16" stroke="#2E2418" stroke-width="3"/><g class="rotor"><line x1="-26" y1="-17" x2="26" y2="-17" stroke="#2E2418" stroke-width="4" stroke-linecap="round"/></g></g>';
-
-// De kaart van Nederland voor de vlieggame.
-function kaartSvg(it, klaar) {
-  const k = it.kaart;
-  const goedId = it.answer;
-  const fout = ui.wrong;
-  const provKlik = k.modus === 'prov' && !klaar;
-  let out = `<svg class="nl-kaart" viewBox="0 0 ${KAART_W} ${KAART_H}" role="group" aria-label="Kaart van Nederland">`;
-  for (const [id, p] of Object.entries(PROVINCIES)) {
-    let cls = 'prov';
-    if (k.modus === 'prov' && klaar && id === goedId) cls += ' goed';
-    else if (k.modus === 'prov' && id === fout) cls += ' mis';
-    const attrs = provKlik ? ` data-act="kies" data-arg="${esc(id)}" role="button" tabindex="0" aria-label="${esc(provNaam(id))}"` : '';
-    out += `<path class="${cls}${provKlik ? ' klik' : ''}" d="${p.d}"${attrs}/>`;
-  }
-  // Na het antwoord: de namen van de provincies erbij, om van te leren.
-  if (klaar && k.modus === 'prov') {
-    for (const [id, p] of Object.entries(PROVINCIES)) out += `<text class="prov-naam${id === goedId ? ' sterk' : ''}" x="${p.c[0]}" y="${p.c[1]}" text-anchor="middle">${esc(provNaam(id))}</text>`;
-  }
-  const hp = it.expr.startsWith('hp:') ? it.expr.slice(3) : null;
-  if (hp) {
-    const [x, y] = STEDEN[hp].xy;
-    out += `<circle class="stip vast" cx="${x}" cy="${y}" r="9"/><text class="stad-naam sterk" x="${x + 13}" y="${y + 6}">${esc(hp)}</text>`;
-  }
-  if (k.modus === 'stad') {
-    for (const naam of k.steden) {
-      const [x, y] = STEDEN[naam].xy;
-      let cls = 'stip';
-      if (klaar && naam === goedId) cls += ' goed';
-      else if (naam === fout) cls += ' mis';
-      const klik = !klaar ? ` data-act="kies" data-arg="${esc(naam)}" role="button" tabindex="0" aria-label="${esc(naam)}"` : '';
-      out += `<g class="stad${klaar ? '' : ' klik'}"${klik}><circle class="raak" cx="${x}" cy="${y}" r="23"/><circle class="${cls}" cx="${x}" cy="${y}" r="${naam === goedId && klaar ? 10 : 7.5}"/></g>`;
-      if (klaar && (naam === goedId || naam === fout)) out += `<text class="stad-naam${naam === goedId ? ' sterk' : ''}" x="${x + 13}" y="${y + 6}">${esc(naam)}</text>`;
-    }
-  }
-  const [hx, hy] = ui.heliVan || heliPlek;
-  out += `<g class="heli" style="transform: translate(${hx}px, ${hy}px)">${HELI}</g>`;
-  return out + '</svg>';
-}
+const toonAntwoord = (it, a) => (it.kaart ? KAARTEN[kaartId(it)].naam(a) : String(a));
 
 // Waar je landde en hoe ver dat van het goede antwoord is.
 function landing(it, keuze) {
-  if (it.kaart.modus === 'stad') return `Je landde in ${keuze}. Dat is ${kmTussen(STEDEN[keuze], STEDEN[it.answer])} km van ${it.answer}.`;
-  return `Je landde in ${provNaam(keuze)}. Dat is ongeveer ${kmTussenPunten(PROVINCIES[keuze].c, PROVINCIES[it.answer].c)} km van ${provNaam(it.answer)}.`;
+  const K = KAARTEN[kaartId(it)];
+  const goedNaam = toonAntwoord(it, it.answer);
+  const doel = it.groot === goedNaam ? goedNaam : it.kaart.modus === 'land' ? 'het goede land' : 'de goede provincie';
+  return `Je landde in ${K.naam(keuze)}. Dat is ${it.kaart.modus === 'stad' ? '' : 'ongeveer '}${K.km(keuze, it.answer)} km van ${doel}.`;
+}
+
+const FLAM = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6c0 2 1 3 2 3c0-3-1-6 1-9z" fill="#F39C34" stroke="#2E2418" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+const PAKJE_IC = '<svg width="22" height="22" viewBox="-11 -10 22 20" aria-hidden="true"><rect x="-9" y="-8" width="18" height="15" rx="2" fill="#D9A55B" stroke="#2E2418" stroke-width="2"/><path d="M-9 -2h18M0 -8v15" stroke="#2E2418" stroke-width="1.6"/></svg>';
+
+// Scorebord van de vlieggame: bezorgd, brandstof en reeks.
+const bezorgd = () => round.goed + round.tweede;
+const hud = () => `<div class="hud" aria-label="Missie ${esc(missieVan(round).naam)}">
+  <span class="hud-item missie-naam">${esc(missieVan(round).naam)}</span>
+  <span class="hud-item" aria-label="${bezorgd()} van ${E.RONDE} bezorgd">${PAKJE_IC}<b>${bezorgd()}</b>/${E.RONDE}</span>
+  <span class="hud-item tank" title="Brandstof"><span class="tank-label">Brandstof</span><span class="tank-meter"><span style="width:${round.brandstof}%" class="${round.brandstof < 40 ? 'laag' : ''}"></span></span></span>
+  ${(round.reeks || 0) >= 2 ? `<span class="hud-item reeks${round.reeks >= 3 ? ' turbo' : ''}">${FLAM}<b>${round.reeks}</b>${round.reeks >= 3 ? ' turbo!' : ''}</span>` : ''}
+</div>`;
+
+function spelKaart(it, klaar) {
+  const k = kaartId(it);
+  const K = KAARTEN[k];
+  const modus = it.kaart.modus;
+  const o = { kaart: k, zoom: true, wolken: true, klik: klaar ? null : modus === 'stad' ? null : 'gebied', richting: heliRichting, turbo: (round.reeks || 0) >= 3 };
+  if (modus === 'stad') {
+    o.steden = it.kaart.steden.map((n) => ({ id: n, xy: STEDEN[n].xy, klik: !klaar, cls: klaar && n === it.answer ? 'goed' : n === ui.wrong ? 'mis' : '', label: klaar && (n === it.answer || n === ui.wrong) ? n : '' }));
+  } else {
+    o.goed = klaar ? it.answer : null;
+    o.mis = ui.wrong;
+    o.labels = klaar ? (k === 'nl' ? Object.keys(K.gebieden) : [it.answer, ui.wrong].filter(Boolean)) : [];
+  }
+  if (it.expr.startsWith('hp:')) { const hp = it.expr.slice(3); o.vast = { xy: STEDEN[hp].xy, label: hp }; }
+  const v = ui.vlucht;
+  o.heli = v && !v.gedaan ? v.van : startPlek(k);
+  if (v) { o.spoor = [v.van, v.naar]; o.effect = { soort: v.goed ? 'goed' : 'mis', xy: v.naar, tekst: missieVan(round).bezorgd }; }
+  return `<div class="kaart-wrap" style="--ar: ${K.w} / ${K.h}">${kaartSvg(o)}${zoomKnoppen(k)}</div>`;
+}
+
+// ---------- ontdekken ----------
+const TABS = [['prov', 'Provincies'], ['stad', 'Steden'], ['land', 'Landen'], ['vlag', 'Vlaggen']];
+const TOTAAL = { prov: Object.keys(PROVINCIES).length, stad: Object.keys(STEDEN).length, land: LAND_NAMEN.length, vlag: VLAG_LANDEN.length };
+const hoofdstadVanProv = (id) => Object.values(STEDEN).find((s) => s.prov === id && s.hoofd).naam;
+
+function ontdekTekst(tab, id) {
+  if (tab === 'prov') return `${provNaam(id)}. De hoofdstad is ${hoofdstadVanProv(id)}.`;
+  if (tab === 'stad') { const st = STEDEN[id]; return st.hoofd ? `${id} is de hoofdstad van ${provNaam(st.prov)}.` : `${id} ligt in ${provNaam(st.prov)}.`; }
+  return `${id}. De hoofdstad is ${LANDEN[id].hoofdstad}.`;
+}
+
+function ontdekInfo(tab, id) {
+  if (!id) {
+    const uitleg = { prov: 'Tik op een provincie.', stad: 'Tik op een stip.', land: 'Tik op een land. Kleine landen hebben een rondje.', vlag: 'Tik op een vlag.' }[tab];
+    return `<h2>${uitleg}</h2><p>Je hoort hoe het heet en je ziet wat erbij hoort. Er zijn geen vragen, je kunt rustig kijken.</p><p class="muted">Tip: zet de namen uit en kijk of je ze zelf weet.</p>${tab !== 'vlag' ? '<p class="muted">Met twee vingers of de knop + kun je inzoomen.</p>' : ''}`;
+  }
+  const zeg = speakBtn(ontdekTekst(tab, id));
+  if (tab === 'prov') {
+    const steden = Object.values(STEDEN).filter((s) => s.prov === id && !s.hoofd).map((s) => s.naam);
+    return `<div class="row gap-s"><h2 class="info-titel">${esc(provNaam(id))}</h2>${zeg}</div>
+      <p>Hoofdstad: <b>${esc(hoofdstadVanProv(id))}</b></p><p>Ligt in ${esc(ligging(PROVINCIES[id].c))}.</p>
+      ${steden.length ? `<p>Andere grote steden: ${esc(steden.join(', '))}</p>` : ''}`;
+  }
+  if (tab === 'stad') {
+    const st = STEDEN[id];
+    return `<div class="row gap-s"><h2 class="info-titel">${esc(id)}</h2>${zeg}</div>
+      <p>Provincie: <b>${esc(provNaam(st.prov))}</b></p>${st.hoofd ? `<p>${esc(id)} is de <b>hoofdstad</b> van ${esc(provNaam(st.prov))}.</p>` : ''}`;
+  }
+  const l = LANDEN[id];
+  return `<div class="info-vlag">${vlagSvg(id)}</div><div class="row gap-s"><h2 class="info-titel">${esc(id)}</h2>${zeg}</div>
+    <p>Hoofdstad: <b>${esc(l.hoofdstad)}</b></p><p>De vlag: ${esc(KLEUREN[id])}.</p><p>${esc(burenTekst(id))}</p>
+    ${tab === 'vlag' ? `<div class="info-mini">${kaartSvg({ kaart: 'eu', mini: true, gekozen: id })}</div>` : `<p class="muted">Ligt in ${esc(liggingEU(l.c))}.</p>`}`;
 }
 
 // ---------- schermen ----------
@@ -166,11 +219,16 @@ const screens = {
       </header>
       <div class="home-grid">
         <div class="col gap-l">
-          ${op ? `<section class="card pauze"><h2>Je oefentijd voor vandaag is op</h2><p>Morgen kun je weer oefenen. Je eiland en je stickers blijven bewaard.</p></section>` : E.vakkenVoor(profile.kind.groep).map((v) => `
+          ${op ? `<section class="card pauze"><h2>Je oefentijd voor vandaag is op</h2><p>Morgen kun je weer oefenen. Je eiland en je stickers blijven bewaard.</p></section>` : E.hoofdvakkenVoor(profile.kind.groep).map((v) => E.VAKKEN[v].kaart ? `
+          <button class="vak ${VAK_STIJL[v].kaart}" data-act="topo">
+            <span class="tag ${VAK_STIJL[v].tag}">${E.VAKKEN[v].naam}</span>
+            <span class="vak-titel">Vliegmissies en ontdekken</span>
+            <span class="vak-sub">Nederland, Europa en vlaggen</span>
+          </button>` : `
           <button class="vak ${VAK_STIJL[v].kaart}" data-act="ronde" data-arg="${v}">
             <span class="tag ${VAK_STIJL[v].tag}">${E.VAKKEN[v].naam}</span>
             <span class="vak-titel">${esc(E.huidigDoel(profile, v).naam)}</span>
-            <span class="vak-sub">${E.VAKKEN[v].kaart ? 'Vlieggame · 5 vluchtjes' : '5 opgaven'}</span>
+            <span class="vak-sub">5 opgaven</span>
           </button>`).join('')}
         </div>
         <section class="eiland">
@@ -195,44 +253,107 @@ const screens = {
     const it = round.item;
     const klaar = ui.fb === 'goed' || ui.fb === 'uitleg';
     const hulp = it.altijdHulp || ui.fb === 'hint' || ui.fb === 'uitleg';
+    const mv = missieVraag(it);
     const fbText = {
-      '': 'Kies het goede antwoord.',
+      '': it.optieVlag ? 'Tik op de goede vlag.' : 'Kies het goede antwoord.',
       goed: round.attempt === 0 ? 'Goed zo! Meteen goed.' : 'Goed zo! Het lukte met de tweede kans.',
       hint: `Bijna. ${it.hint} Probeer het nog een keer.`,
       uitleg: `Het goede antwoord is ${toonAntwoord(it, it.answer)}. Deze komt later nog een keer terug.`
     }[ui.fb || ''];
     const kaartFb = it.kaart && ui.wrong != null && ui.fb !== 'goed' ? landing(it, ui.wrong) + ' ' : '';
+    const m = it.kaart ? missieVan(round) : null;
     const fbTekst = it.kaart ? ({
-      '': it.kaart.modus === 'prov' ? 'Tik op de provincie op de kaart.' : 'Tik op de goede stip op de kaart.',
-      goed: round.attempt === 0 ? 'Goed geland! Meteen goed.' : 'Goed geland! Het lukte met de tweede kans.',
+      '': it.kaart.modus === 'stad' ? 'Tik op de goede stip op de kaart.' : it.kaart.modus === 'land' ? 'Tik op het land op de kaart.' : 'Tik op de provincie op de kaart.',
+      goed: `${m.goed} ${round.attempt === 0 ? 'Meteen goed geland.' : 'Goed geland met de tweede kans.'}${round.reeks >= 3 ? ' Turbo!' : ''}`,
       hint: `${kaartFb}${it.hint} Probeer het nog een keer.`,
       uitleg: `${kaartFb}Kijk, hier ligt ${toonAntwoord(it, it.answer)}. Deze komt later nog een keer terug.`
     }[ui.fb || '']) : fbText;
     return `
-    <main class="page oefen">
+    <main class="page oefen${it.kaart ? ' oefen-kaart' : ''}">
       <header class="bar">
         <span class="tag ${VAK_STIJL[round.vak].tag}">${E.VAKKEN[round.vak].naam}</span>
-        <span class="muted">${esc(E.VAKKEN[round.vak].mod.DOELEN.find((d) => d.id === it.doel).kort)}${it.isReview ? ' · herhaling' : ''}</span>
-        <ol class="dots" aria-label="Opgave ${round.i + 1} van ${E.RONDE}">${Array.from({ length: E.RONDE }, (_, i) => `<li class="${i < round.i ? 'done' : i === round.i ? 'now' : ''}"></li>`).join('')}</ol>
+        ${it.kaart ? hud() : `<span class="muted">${esc(E.VAKKEN[round.vak].mod.DOELEN.find((d) => d.id === it.doel).kort)}${it.isReview ? ' · herhaling' : ''}</span>
+        <ol class="dots" aria-label="Opgave ${round.i + 1} van ${E.RONDE}">${Array.from({ length: E.RONDE }, (_, i) => `<li class="${i < round.i ? 'done' : i === round.i ? 'now' : ''}"></li>`).join('')}</ol>`}
         <button class="btn btn-ghost small" data-act="stop"><span class="lang">Stoppen mag altijd</span><span class="kort">Stoppen</span></button>
       </header>
       <section class="card opgave${it.kaart ? ' met-kaart' : ''}">
-        <div class="row gap-m"><h1 class="vraag">${esc(it.vraag)}</h1>${speakBtn(it.groot ? it.say : it.vraag)}</div>
+        ${it.kaart ? `<div class="row gap-m missie-kop">${it.vlag ? `<div class="vlag-klein">${vlagSvg(it.vlag)}</div>` : ''}<h1 class="vraag">${esc(mv || it.vraag)}${it.groot ? ` <span class="doelnaam">${esc(it.groot)}</span>` : ''}</h1>${speakBtn(zegOpgave(it))}</div>` : `
+        <div class="row gap-m"><h1 class="vraag">${esc(mv || it.vraag)}</h1>${speakBtn(zegOpgave(it))}</div>`}
         ${it.beeld || (it.beeldNaHint && (ui.fb === 'hint' || klaar)) ? `<div class="beeld">${plaatje(it.beeld || it.beeldNaHint)}</div>` : ''}
-        ${it.groot ? `<p class="groot${it.zin ? ' zin' : it.klein ? ' woord' : ''}">${esc(it.groot)}</p>` : ''}
+        ${it.vlag && !it.kaart ? `<div class="vlag-groot">${vlagSvg(it.vlag)}</div>` : ''}
+        ${it.groot && !it.kaart ? `<p class="groot${it.zin ? ' zin' : it.klein ? ' woord' : ''}">${esc(it.groot)}</p>` : ''}
         ${hulp && it.visual ? `<div class="hulp">${visualSvg(it.visual)}</div>` : ''}
-        ${it.kaart ? `<div class="kaart-wrap">${kaartSvg(it, klaar)}</div>` : ''}
-        ${it.kaart ? '' : `<div class="opties${typeof it.answer === 'string' ? ' woorden' : ''}">${it.options.map((o) => {
+        ${it.kaart ? spelKaart(it, klaar) : ''}
+        ${it.kaart ? '' : `<div class="opties${it.optieVlag ? ' vlaggen' : typeof it.answer === 'string' ? ' woorden' : ''}">${it.options.map((o) => {
           let cls = '';
           if (klaar && E.isGoed(it, o)) cls = 'goed';
           else if (String(o) === String(ui.wrong) && ui.fb !== 'goed') cls = 'mis';
-          return `<button class="optie ${cls}" data-act="kies" data-arg="${esc(o)}" ${klaar ? 'aria-disabled="true"' : ''}>${esc(o)}</button>`;
+          const inhoud = it.optieVlag ? `${vlagSvg(o)}${klaar ? `<span class="vlag-naam">${esc(o)}</span>` : ''}` : esc(o);
+          return `<button class="optie ${cls}" data-act="kies" data-arg="${esc(o)}" ${it.optieVlag ? `aria-label="Vlag ${it.options.indexOf(o) + 1}"` : ''} ${klaar ? 'aria-disabled="true"' : ''}>${inhoud}</button>`;
         }).join('')}</div>`}
       </section>
       <div class="feedback" aria-live="polite">
         ${maatje(profile.kind.maatje, 88, ui.fb === 'goed')}
         <p class="bubbel bubbel-${ui.fb || 'leeg'}">${esc(fbTekst)}</p>
-        ${klaar ? `<button class="btn btn-primary" data-act="volgende" autofocus>${round.i >= E.RONDE - 1 ? 'Ronde afmaken' : 'Volgende'}</button>` : ''}
+        ${klaar ? `<button class="btn btn-primary" data-act="volgende" autofocus>${round.i >= E.RONDE - 1 ? (it.kaart ? 'Missie afronden' : 'Ronde afmaken') : it.kaart ? 'Volgende vlucht' : 'Volgende'}</button>` : ''}
+      </div>
+    </main>`;
+  },
+
+  topo: () => {
+    const op = E.limitReached(profile, now());
+    const missie = (v, k, titel) => `
+      <button class="vak missie-kaart" data-act="ronde" data-arg="${v}">
+        <span class="missie-plaatje">${kaartSvg({ kaart: k, mini: true })}</span>
+        <span class="tag tag-teal">Vliegmissie</span>
+        <span class="vak-titel">${titel}</span>
+        <span class="vak-sub">${esc(E.huidigDoel(profile, v).naam)}</span>
+      </button>`;
+    return `
+    <main class="page">
+      <header class="bar">
+        <h1 class="tag tag-teal">Topografie</h1>
+        <button class="btn btn-ghost small push" data-act="home">Terug naar mijn eiland</button>
+      </header>
+      ${op ? '<section class="card pauze"><h2>Je oefentijd voor vandaag is op</h2><p>Morgen kun je weer vliegen en ontdekken.</p></section>' : `
+      <div class="topo-grid">
+        ${missie('t5', 'nl', 'Nederland')}
+        ${missie('e5', 'eu', 'Europa')}
+        <button class="vak vak-ontdek" data-act="ontdek">
+          <span class="ontdek-plaatje">${['Nederland', 'Frankrijk', 'Italië', 'Zweden'].map((n) => vlagSvg(n)).join('')}</span>
+          <span class="tag tag-geel">Ontdekken</span>
+          <span class="vak-titel">Rustig kijken en leren</span>
+          <span class="vak-sub">Provincies, steden, landen en vlaggen. Zonder vragen.</span>
+        </button>
+      </div>`}
+    </main>`;
+  },
+
+  ontdek: () => {
+    const tab = ui.tab || 'prov';
+    const namen = ui.namen !== false;
+    const gezien = (profile.ontdekt && profile.ontdekt[tab]) || [];
+    let links;
+    if (tab === 'vlag') {
+      links = `<div class="vlag-raster">${VLAG_LANDEN.map((n) => `<button class="vlag-kaart${ui.gekozen === n ? ' on' : ''}${gezien.includes(n) ? ' gezien' : ''}" data-act="ontdekKies" data-arg="${esc(n)}" aria-label="${namen ? esc(n) : 'Vlag'}">${vlagSvg(n)}<span>${namen ? esc(n) : '?'}</span></button>`).join('')}</div>`;
+    } else {
+      const k = tab === 'land' ? 'eu' : 'nl';
+      const o = { kaart: k, zoom: true, act: 'ontdekKies', gekozen: ui.gekozen };
+      if (tab === 'stad') o.steden = Object.values(STEDEN).map((st) => ({ id: st.naam, xy: st.xy, klik: true, cls: st.naam === ui.gekozen ? 'goed' : st.hoofd ? 'hoofd' : '', label: namen || st.naam === ui.gekozen ? st.naam : '' }));
+      else { o.klik = 'gebied'; o.labels = namen ? Object.keys(KAARTEN[k].gebieden) : ui.gekozen ? [ui.gekozen] : []; }
+      links = `<div class="kaart-wrap ontdek-kaart" style="--ar: ${KAARTEN[k].w} / ${KAARTEN[k].h}">${kaartSvg(o)}${zoomKnoppen(k)}</div>`;
+    }
+    return `
+    <main class="page ontdek">
+      <header class="bar">
+        <h1 class="tag tag-geel">Ontdekken</h1>
+        <div class="chips" role="tablist">${TABS.map(([id, naam]) => `<button class="chip${tab === id ? ' on' : ''}" role="tab" aria-selected="${tab === id}" data-act="ontdekTab" data-arg="${id}">${naam}</button>`).join('')}</div>
+        <button class="chip${namen ? ' on' : ''}" aria-pressed="${namen}" data-act="namen">Namen ${namen ? 'aan' : 'uit'}</button>
+        <button class="btn btn-ghost small push" data-act="topo">Terug</button>
+      </header>
+      <div class="ontdek-grid${tab === 'vlag' ? ' met-vlaggen' : ''}">
+        ${links}
+        <aside class="card ontdek-info" aria-live="polite">${ontdekInfo(tab, ui.gekozen)}<p class="muted ontdek-teller">Bekeken: ${gezien.length} van ${TOTAAL[tab]}</p></aside>
       </div>
     </main>`;
   },
@@ -242,7 +363,13 @@ const screens = {
     return `
     <main class="center row-wrap gap-xl">
       <div class="col gap-m klaar-tekst">
-        <h1 class="tag tag-geel">Rondje klaar!</h1>
+        <h1 class="tag tag-geel">${E.VAKKEN[round.vak].kaart ? 'Missie geslaagd!' : 'Rondje klaar!'}</h1>
+        ${E.VAKKEN[round.vak].kaart ? `<section class="card rapport"><span class="stempel">${esc(missieVan(round).naam)}</span>
+          <p><b>${bezorgd()}</b> ${esc(missieVan(round).klaar)}</p>
+          <p><b>${Math.round(round.km)} km</b> gevlogen</p>
+          <p>Brandstof over: <b>${round.brandstof}%</b>${round.brandstof >= 90 ? ' · zuinig gevlogen!' : ''}</p>
+          ${round.besteReeks >= 3 ? `<p>Langste reeks: <b>${round.besteReeks}</b> op rij</p>` : ''}
+        </section>` : ''}
         <section class="card col gap-s">
           <p>Je hebt ${E.RONDE} opgaven gedaan.</p>
           <p><b>${round.goed}</b> meteen goed, <b>${round.tweede}</b> met een tweede kans.</p>
@@ -275,7 +402,7 @@ const screens = {
       </header>
       <div class="boek">
         ${E.STICKER_ORDER.map((k, i) => (profile.stickers.includes(k) ? `<div class="slot">${sticker(k, [3, -2, 2, -3][i])}</div>` : `<div class="slot"><div class="leeg-slot"><span>?</span><p>${esc(E.STICKERS[k].how)}</p></div></div>`)).join('')}
-        <div class="slot"><div class="leeg-slot later"><span>?</span><p>Komt later: vlaggen</p></div></div>
+        <div class="slot"><div class="leeg-slot later"><span>?</span><p>Komt later: wereldreiziger</p></div></div>
         <div class="slot"><div class="leeg-slot later"><span>?</span><p>Komt later: schrijven</p></div></div>
       </div>
     </main>`,
@@ -354,13 +481,13 @@ function render() {
   cleanups = [];
   app.innerHTML = screens[ui.screen]();
   app.querySelectorAll('canvas[data-sticker]').forEach((c) => cleanups.push(mountSticker(c, c.dataset.sticker)));
+  cleanups.push(koppelZoom(app));
   const heli = app.querySelector('.heli');
-  if (heli && ui.heliNaar) {
-    const [x, y] = ui.heliNaar;
-    heliPlek = ui.heliNaar;
-    ui.heliVan = null;
-    ui.heliNaar = null;
-    requestAnimationFrame(() => requestAnimationFrame(() => { heli.classList.add('vliegt'); heli.style.transform = `translate(${x}px, ${y}px)`; }));
+  const v = ui.vlucht;
+  if (heli && v && !v.gedaan) {
+    v.gedaan = true;
+    heliPlek[v.kaart] = v.naar;
+    requestAnimationFrame(() => requestAnimationFrame(() => { heli.classList.add('vliegt'); heli.style.transform = `translate(${v.naar[0]}px, ${v.naar[1]}px)`; }));
   }
   const focus = app.querySelector('[autofocus]') || app.querySelector('h1');
   if (focus) {
@@ -386,8 +513,9 @@ function startRound(vak = eersteVak()) {
   if (E.limitReached(profile, now())) return go('home');
   round = E.newRound(profile, now(), Math.floor(Math.random() * 1e6), vak);
   E.startItem(profile, round, now());
+  if (E.VAKKEN[vak].kaart) Object.assign(round, { brandstof: 100, reeks: 0, besteReeks: 0, km: 0 });
   go('oefenen', { fb: '', wrong: null });
-  if (profile.settings.voorlezen) speak(round.item.groot ? round.item.say : round.item.vraag);
+  if (profile.settings.voorlezen) speak(zegOpgave(round.item));
 }
 
 function kies(val) {
@@ -395,13 +523,24 @@ function kies(val) {
   const it = round.item;
   const v = val;
   if (it.kaart) {
-    ui.heliVan = heliPlek;
-    ui.heliNaar = punt(v);
+    const k = kaartId(it);
+    const van = startPlek(k), naar = KAARTEN[k].punt(v);
+    if (Math.abs(naar[0] - van[0]) > 2) heliRichting = naar[0] > van[0] ? -1 : 1;
+    ui.vlucht = { kaart: k, van, naar, goed: E.isGoed(it, v) };
+    round.km += Math.hypot(naar[0] - van[0], naar[1] - van[1]) * KAARTEN[k].kmPerPx;
+    if (E.isGoed(it, v)) {
+      round.reeks = round.attempt === 0 ? round.reeks + 1 : 0;
+      round.besteReeks = Math.max(round.besteReeks, round.reeks);
+      round.brandstof = Math.min(100, round.brandstof + 5);
+    } else {
+      round.reeks = 0;
+      round.brandstof = Math.max(10, round.brandstof - 15);
+    }
   }
   if (E.isGoed(it, v)) {
     E.record(profile, round, round.attempt === 0 ? 'goed' : 'tweede', now());
     ui.fb = 'goed';
-    if (profile.settings.voorlezen) speak(round.attempt === 0 ? 'Goed zo!' : 'Goed zo, met de tweede kans!');
+    if (profile.settings.voorlezen) speak(it.kaart ? `${missieVan(round).goed}${round.reeks >= 3 ? ' Turbo!' : ''}` : round.attempt === 0 ? 'Goed zo!' : 'Goed zo, met de tweede kans!');
   } else if (round.attempt === 0) {
     round.attempt = 1;
     ui.fb = 'hint';
@@ -426,7 +565,7 @@ function volgende() {
   round.i += 1;
   E.startItem(profile, round, now());
   go('oefenen', { fb: '', wrong: null });
-  if (profile.settings.voorlezen) speak(round.item.groot ? round.item.say : round.item.vraag);
+  if (profile.settings.voorlezen) speak(zegOpgave(round.item));
 }
 
 function exportJson() {
@@ -445,7 +584,21 @@ const actions = {
   say: (text) => speak(text),
   kies: (v) => kies(v),
   volgende: () => volgende(),
-  stop: () => { E.addTime(profile, round, now()); save(); go('home'); },
+  stop: () => { E.addTime(profile, round, now()); save(); go(E.VAKKEN[round.vak].kaart ? 'topo' : 'home'); },
+  topo: () => go('topo'),
+  ontdek: () => go('ontdek', { tab: 'prov', namen: true }),
+  ontdekTab: (tab) => go('ontdek', { tab, namen: ui.namen }),
+  namen: () => { ui.namen = ui.namen === false; render(); },
+  zoom: (arg) => { const [k, wat] = arg.split(':'); zoomKnop(app, k, wat); },
+  ontdekKies: (id) => {
+    const tab = ui.tab || 'prov';
+    ui.gekozen = id;
+    profile.ontdekt = profile.ontdekt || {};
+    const lijst = (profile.ontdekt[tab] = profile.ontdekt[tab] || []);
+    if (!lijst.includes(id)) { lijst.push(id); save(); }
+    render();
+    if (canSpeak() && profile.settings.voorlezen !== false) speak(ontdekTekst(tab, id));
+  },
   'tot-morgen': () => go('totmorgen'),
   limit: (v) => { profile.settings.limit = Number(v); save(); render(); },
   probeerStem: () => speak('Hoi! Ik lees de opgaven voor. Hoeveel is acht plus vijf?'),

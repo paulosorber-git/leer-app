@@ -6,17 +6,21 @@ import * as L3 from './lezen-g3.js';
 import * as R5 from './rekenen-g5.js';
 import * as S5 from './spelling-g5.js';
 import * as T5 from './topo-g5.js';
+import * as E5 from './europa.js';
 
 export const VAKKEN = {
   r3: { naam: 'Rekenen', groep: 3, mod: R3, start: { begin: 0, midden: 2, eind: 6 } },
   l3: { naam: 'Lezen', groep: 3, mod: L3, start: { begin: 0, midden: 2, eind: 4 } },
   r5: { naam: 'Rekenen', groep: 5, mod: R5, start: { begin: 0, midden: 2, eind: 5 } },
   s5: { naam: 'Spelling', groep: 5, mod: S5, start: { begin: 0, midden: 2, eind: 4 } },
-  t5: { naam: 'Topografie', groep: 5, mod: T5, start: { begin: 0, midden: 1, eind: 2 }, kaart: true }
+  t5: { naam: 'Topografie', groep: 5, mod: T5, start: { begin: 0, midden: 1, eind: 2 }, kaart: true },
+  // Europa staat niet als eigen kaart op het thuisscherm, maar onder Topografie.
+  e5: { naam: 'Europa', groep: 5, mod: E5, start: { begin: 0, midden: 0, eind: 1 }, kaart: true, onder: 't5' }
 };
 export const VAK_IDS = Object.keys(VAKKEN);
 export const GROEPEN = [3, 5];
 export const vakkenVoor = (groep) => VAK_IDS.filter((v) => VAKKEN[v].groep === groep);
+export const hoofdvakkenVoor = (groep) => vakkenVoor(groep).filter((v) => !VAKKEN[v].onder);
 const ALLE_DOELEN = VAK_IDS.flatMap((v) => VAKKEN[v].mod.DOEL_IDS);
 export const vakVanDoel = (doel) => VAK_IDS.find((v) => VAKKEN[v].mod.DOEL_IDS.includes(doel));
 
